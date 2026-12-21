@@ -159,14 +159,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - arch: x86_64
-            os: macos-15-intel
-            rust_target: x86_64-apple-darwin
           - arch: arm64
             os: macos-latest
             rust_target: aarch64-apple-darwin
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.arch == 'arm64' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -287,17 +283,12 @@ jobs:
             "TPot.G-${VER}-linux-arm64.AppImage" \
             "TPot.G-${VER}-linux-arm64-portable.tar.gz" \
             "PKGBUILD-${VER}" \
-            "TPot.G-${VER}-macos-x86_64.dmg" \
+            "TPot.G-${VER}-macos-arm64.dmg" \
             "TPot.G-${VER}-windows-x86_64-portable.zip" \
             "TPot.G-${VER}-windows-x86_64-setup.exe"
           do
             test -s "${expected}" || { echo "Missing or empty desktop artifact: ${expected}" >&2; exit 1; }
           done
-          if [ -f "TPot.G-${VER}-macos-arm64.dmg" ]; then
-            test -s "TPot.G-${VER}-macos-arm64.dmg"
-          else
-            echo "::warning::macOS Apple Silicon (arm64) DMG was omitted (package-macos status: ${MACOS_RESULT})."
-          fi
           sha256sum TPot.G-* PKGBUILD-* > SHA256SUMS.txt
           ls -lh
           cat SHA256SUMS.txt
