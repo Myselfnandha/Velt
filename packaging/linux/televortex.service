@@ -1,0 +1,14 @@
+[Unit]
+Description=Velt — Local-First Telegram Media Streaming & Cinema Suite
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/tpot.g --no-tray --foreground
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target

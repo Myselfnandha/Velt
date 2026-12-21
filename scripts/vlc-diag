@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""
+Local helper for TPot.G VLC freeze diagnostics.
+Usage:
+  ./scripts/vlc-diag mark
+  ./scripts/vlc-diag latest
+"""
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+BACKEND_DIR = ROOT_DIR / "backend"
+
+
+def _read_dotenv_value(key: str) -> str:
+    env_file = BACKEND_DIR / ".env"
+    if not env_file.exists():
+        return ""
+    try:
+        for raw in env_file.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            if k.strip() == key:
+                return v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return ""
+
+
+def _resolve_token() -> str:
+    tok = os.getenv("API_AUTH_TOKEN", "").strip() or _read_dotenv_value("API_AUTH_TOKEN")
+    if tok:
+        return tok
+    token_file = BACKEND_DIR / "data" / ".app_auth_token"
+    if token_file.exists():
+        try:
+            return token_file.read_text(encoding="utf-8").strip()
+        except OSError:
+            pass
+    return ""
+
+
+def _resolve_port() -> str:
+    return os.getenv("PROXY_PORT", "").strip() or _read_dotenv_value("PROXY_PORT") or "8088"
+
+
+def _request(method: str, path: str, token: str, port: str) -> dict:
+    url = f"http://127.0.0.1:{port}{path}"
+    req = urllib.request.Request(url, method=method, data=b"" if method == "POST" else None)
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(req, timeout=5.0) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", errors="replace")
+        print(f"HTTP {e.code} from {path}: {body}", file=sys.stderr)
+        sys.exit(1)
+    except urllib.error.URLError as e:
+        print(f"Cannot reach TPot.G backend on 127.0.0.1:{port}: {e.reason}", file=sys.stderr)
+        sys.exit(1)
+
+
+def main() -> None:
+    if len(sys.argv) != 2 or sys.argv[1] not in ("mark", "latest"):
+        print("Usage: ./scripts/vlc-diag [mark|latest]", file=sys.stderr)
+        sys.exit(2)
+
+    cmd = sys.argv[1]
+    token = _resolve_token()
+    if not token:
+        print("Error: Local API credential not found in API_AUTH_TOKEN, backend/.env, or backend/data/.app_auth_token.", file=sys.stderr)
+        sys.exit(1)
+    port = _resolve_port()
+
+    if cmd == "mark":
+        res = _request("POST", "/api/media/vlc/mark_freeze", token, port)
+        if not res.get("captured"):
+            print("No active playback session to capture.")
+            return
+        print(f"Captured incident: {res['incident_id']} (action={res.get('action')}, events={res.get('event_count')})")
+    else:
+        res = _request("GET", "/api/media/vlc/diagnostics?limit=1", token, port)
+        incidents = res.get("incidents") or []
+        if not incidents:
+            print("No diagnostic incidents recorded.")
+            return
+        inc = incidents[-1]
+        print(f"Incident: {inc['incident_id']} | trigger={inc['trigger']} | action={inc.get('action')} | duration_ms={inc.get('duration_ms')}")
+        for ev in inc.get("events", []):
+            ev_copy = {k: v for k, v in ev.items() if k not in ("t_rel_ms", "ts_wall", "event")}
+            print(f"  +{ev.get('t_rel_ms', 0):>7.1f}ms  {ev.get('event'):<18} {json.dumps(ev_copy)}")
+
+
+if __name__ == "__main__":
+    main()

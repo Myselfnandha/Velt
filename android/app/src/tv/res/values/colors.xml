@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- TV Canvas / Surface (Clean Daylight 10-Foot UI) -->
+    <color name="tv_bg">#F5F7FA</color>
+    <color name="tv_surface">#FFFFFF</color>
+    <color name="tv_surface_variant">#ECEFF4</color>
+    <color name="tv_surface_high">#E2E8F0</color>
+    <color name="tv_divider">#E5E7EB</color>
+    <color name="tv_outline">#E2E8F0</color>
+
+    <!-- TV Text -->
+    <color name="tv_text_primary">#0F172A</color>
+    <color name="tv_text_secondary">#475569</color>
+    <color name="tv_text_muted">#64748B</color>
+
+    <!-- TV Accent (Cobalt Blue / Emerald / Crimson) -->
+    <color name="tv_accent_primary">#0039A6</color>
+    <color name="tv_accent_primary_container">#E6EEFF</color>
+    <color name="tv_on_accent_primary">#FFFFFF</color>
+    <color name="tv_accent_secondary">#127A3E</color>
+    <color name="tv_accent_secondary_container">#E6F4EC</color>
+    <color name="tv_accent_tertiary">#B91C1C</color>
+    <color name="tv_accent_tertiary_container">#FEE2E2</color>
+
+    <!-- TV Status -->
+    <color name="tv_success">#127A3E</color>
+    <color name="tv_on_success">#FFFFFF</color>
+    <color name="tv_warning">#D97706</color>
+    <color name="tv_error">#B91C1C</color>
+    <color name="tv_error_container">#FEE2E2</color>
+    <color name="tv_on_error">#FFFFFF</color>
+</resources>

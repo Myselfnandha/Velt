@@ -1,0 +1,35 @@
+[package]
+name = "tg_core"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "tg_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+tg_core_common = { path = "../../tg_core_common" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "fs", "io-util"] }
+grammers-client = { version = "0.11", default-features = false, features = ["fs"] }
+grammers-session = { version = "0.11", default-features = false, features = ["serde"] }
+grammers-tl-types = "0.11"
+grammers-mtsender = "0.11"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "query", "matched-path"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+base64 = "0.22"
+bytes = "1.0"
+futures = "0.3"
+subtle = "2.5"
+jni = "0.21"
+percent-encoding = "2.3"
+getrandom = "0.4"
+md5 = "0.8"
+aes-gcm = { version = "0.10", features = ["zeroize"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"

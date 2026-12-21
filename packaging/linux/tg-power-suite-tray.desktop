@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Velt Tray
+Comment=Linux System Tray Companion for Velt
+Exec=__APP_DIR__/venv/bin/python __APP_DIR__/scripts/tray_app.py
+Icon=__APP_DIR__/assets/tg-power-suite.png
+Terminal=false
+Type=Application
+Categories=Network;Utility;
+StartupNotify=false
+X-GNOME-Autostart-enabled=true
+X-KDE-autostart-after=panel

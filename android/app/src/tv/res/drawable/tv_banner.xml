@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <!-- Deep obsidian-emerald background -->
+    <path android:pathData="M0,0h320v180h-320z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="0"
+                android:startY="0"
+                android:endX="320"
+                android:endY="180"
+                android:type="linear">
+                <item android:color="#FF040B0E" android:offset="0.0" />
+                <item android:color="#FF081C22" android:offset="0.55" />
+                <item android:color="#FF0B2E26" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Centered TPot.G squircle badge (84x84 at x=118..202, y=48..132) -->
+    <path android:pathData="M136,48 L184,48 A18,18 0 0 1 202,66 L202,114 A18,18 0 0 1 184,132 L136,132 A18,18 0 0 1 118,114 L118,66 A18,18 0 0 1 136,48 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="118"
+                android:startY="132"
+                android:endX="202"
+                android:endY="48"
+                android:type="linear">
+                <item android:color="#FF0EA5E9" android:offset="0.0" />
+                <item android:color="#FF10B981" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crisp white Send / Paper-plane icon inside squircle -->
+    <group
+        android:pivotX="160"
+        android:pivotY="90"
+        android:rotation="-12">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M139,72 L183,90 L139,108 L145,93 L169,90 L145,87 Z" />
+    </group>
+</vector>

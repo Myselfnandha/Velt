@@ -1,0 +1,106 @@
+import sys
+from pathlib import Path
+import pytest
+from httpx import AsyncClient, ASGITransport
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from app.services.network_service import NetworkService, network_service
+from app.main import app
+
+
+def test_network_service_lan_detection():
+    svc = NetworkService()
+    lan_ip = svc.get_lan_ip()
+    assert isinstance(lan_ip, str)
+    assert len(lan_ip) > 0
+    # Should not be empty, usually 127.0.0.1 or 192.168.x.x or 10.x.x.x
+    parts = lan_ip.split(".")
+    assert len(parts) == 4
+
+    info = svc.get_network_info(port=8088)
+    assert "lan_ip" in info
+    assert "interfaces" in info
+    assert info["port"] == 8088
+    assert info["default_url"].startswith("http://")
+    assert ":8088" in info["default_url"]
+    assert "tunnel" in info
+
+
+def test_network_service_qr_generation():
+    svc = NetworkService()
+    test_url = "http://192.0.2.10:8088/dl/me/123/video.mp4"
+    qr_bytes = svc.generate_qr(test_url)
+    assert isinstance(qr_bytes, bytes)
+    # PNG signature check: \x89PNG\r\n\x1a\n
+    assert qr_bytes.startswith(b"\x89PNG\r\n\x1a\n")
+    assert len(qr_bytes) > 100
+
+
+def test_network_service_tunnel_initial_state():
+    svc = NetworkService()
+    status = svc.get_tunnel_status()
+    assert "status" in status
+    assert status["status"] in ("stopped", "running", "starting")
+
+
+@pytest.mark.asyncio
+async def test_api_network_endpoints():
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        # 1. GET /api/system/network
+        resp = await ac.get("/api/system/network")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert "lan_ip" in data
+        assert "default_url" in data
+
+        # 2. GET /api/system/qrcode
+        qr_resp = await ac.get("/api/system/qrcode?text=http%3A%2F%2F127.0.0.1%3A8088%2Ftest")
+        assert qr_resp.status_code == 200
+        assert qr_resp.headers["content-type"] == "image/png"
+        assert qr_resp.content.startswith(b"\x89PNG\r\n\x1a\n")
+
+        # 3. GET /api/system/tunnel/status
+        tunnel_resp = await ac.get("/api/system/tunnel/status")
+        assert tunnel_resp.status_code == 200
+        assert "status" in tunnel_resp.json()
+
+
+@pytest.mark.asyncio
+async def test_api_mobile_info_endpoint(monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock, patch
+    import app.config as cfg
+    monkeypatch.setattr(cfg, "ALLOWED_HOSTS", ["192.0.2.10"])
+    mock_client = MagicMock()
+    mock_client.is_connected.return_value = True
+    transport = ASGITransport(app=app)
+    with patch("app.routes.proxy_streaming._resolve_streaming_client", AsyncMock(return_value=(mock_client, None, None, None))):
+        async with AsyncClient(transport=transport, base_url="http://192.0.2.10:8088") as ac:
+            resp = await ac.get("/api/media/mobile_info/12345/678?filename=Movie.2024.1080p.mkv")
+        assert resp.status_code == 200
+        data = resp.json()
+
+        assert data["chat_id"] == "12345"
+        assert data["message_id"] == 678
+        assert data["filename"] == "Movie.2024.1080p.mkv"
+        assert data["stream_url"].startswith("http://192.0.2.10:8088/dl/12345/678/")
+        assert data["lan_stream_url"].startswith("http://")
+        assert "/dl/12345/678/" in data["lan_stream_url"]
+        assert data["lan_qrcode_url"].startswith("/api/system/qrcode?text=")
+        assert "has_subtitles" in data
+        assert data["host"] == "192.0.2.10:8088"
+
+
+@pytest.mark.asyncio
+async def test_allowed_hosts_allows_configured_and_rejects_unknown(monkeypatch):
+    import app.config as cfg
+    monkeypatch.setattr(cfg, "HOST", "127.0.0.1")
+    monkeypatch.setattr(cfg, "BEHIND_REVERSE_PROXY", False)
+    monkeypatch.setattr(cfg, "ALLOWED_HOSTS", ["my-nas.local"])
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://127.0.0.1:8088") as ac:
+        ok_resp = await ac.get("/api/system/health", headers={"Host": "my-nas.local:8088"})
+        assert ok_resp.status_code == 200
+        bad_resp = await ac.get("/api/system/health", headers={"Host": "evil.com"})
+        assert bad_resp.status_code == 403

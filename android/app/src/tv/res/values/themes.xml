@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- TV Theme - Dark first, optimized for 10-foot UI -->
+    <style name="Theme.TGPowerSuite.TV" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/tv_bg</item>
+        <item name="android:colorBackground">@color/tv_bg</item>
+        <item name="android:statusBarColor">@color/tv_bg</item>
+        <item name="android:navigationBarColor">@color/tv_bg</item>
+        <item name="colorPrimary">@color/tv_accent_primary</item>
+        <item name="colorPrimaryDark">@color/tv_bg</item>
+        <item name="colorAccent">@color/tv_accent_secondary</item>
+        <item name="android:textColorPrimary">@color/tv_text_primary</item>
+        <item name="android:textColorSecondary">@color/tv_text_secondary</item>
+
+        <!-- TG Power Suite TV Attributes -->
+        <item name="tv_bg">@color/tv_bg</item>
+        <item name="tv_surface">@color/tv_surface</item>
+        <item name="tv_surface_variant">@color/tv_surface_variant</item>
+        <item name="tv_surface_high">@color/tv_surface_high</item>
+        <item name="tv_divider">@color/tv_divider</item>
+        <item name="tv_outline">@color/tv_outline</item>
+        <item name="tv_text_primary">@color/tv_text_primary</item>
+        <item name="tv_text_secondary">@color/tv_text_secondary</item>
+        <item name="tv_text_muted">@color/tv_text_muted</item>
+        <item name="tv_accent_primary">@color/tv_accent_primary</item>
+        <item name="tv_accent_primary_container">@color/tv_accent_primary_container</item>
+        <item name="tv_on_accent_primary">@color/tv_on_accent_primary</item>
+        <item name="tv_accent_secondary">@color/tv_accent_secondary</item>
+        <item name="tv_accent_secondary_container">@color/tv_accent_secondary_container</item>
+        <item name="tv_accent_tertiary">@color/tv_accent_tertiary</item>
+        <item name="tv_accent_tertiary_container">@color/tv_accent_tertiary_container</item>
+        <item name="tv_success">@color/tv_success</item>
+        <item name="tv_on_success">@color/tv_on_success</item>
+        <item name="tv_warning">@color/tv_warning</item>
+        <item name="tv_error">@color/tv_error</item>
+        <item name="tv_error_container">@color/tv_error_container</item>
+        <item name="tv_on_error">@color/tv_on_error</item>
+    </style>
+
+    <!-- Base TV widget style -->
+    <style name="Widget.TGPowerSuite.TV" parent="" />
+
+    <style name="Widget.TGPowerSuite.TV.Card" parent="Widget.Material3.CardView.Filled">
+        <item name="cardBackgroundColor">?attr/tv_surface</item>
+        <item name="strokeColor">?attr/tv_outline</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="cardCornerRadius">20dp</item>
+        <item name="cardElevation">0dp</item>
+    </style>
+
+    <style name="Widget.TGPowerSuite.TV.Button" parent="Widget.Material3.Button">
+        <item name="android:textStyle">bold</item>
+        <item name="cornerRadius">16dp</item>
+    </style>
+
+    <style name="Widget.TGPowerSuite.TV.Button.Secondary" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="android:textStyle">bold</item>
+        <item name="cornerRadius">16dp</item>
+    </style>
+
+    <style name="Widget.TGPowerSuite.TV.TextInput" parent="Widget.Material3.TextInputLayout.OutlinedBox">
+        <item name="boxBackgroundColor">?attr/tv_surface_variant</item>
+        <item name="boxCornerRadiusTopStart">14dp</item>
+        <item name="boxCornerRadiusTopEnd">14dp</item>
+        <item name="boxCornerRadiusBottomStart">14dp</item>
+        <item name="boxCornerRadiusBottomEnd">14dp</item>
+        <item name="android:textColorHint">?attr/tv_text_muted</item>
+    </style>
+
+    <style name="Widget.TGPowerSuite.TV.Chip.Filter" parent="Widget.Material3.Chip.Filter">
+        <item name="chipBackgroundColor">@android:color/transparent</item>
+        <item name="chipStrokeWidth">1dp</item>
+        <item name="chipStrokeColor">?attr/tv_outline</item>
+        <item name="android:textColor">?attr/tv_text_primary</item>
+    </style>
+
+    <style name="Theme.TGPowerSuite.TV.ShareDialog" parent="Theme.TGPowerSuite.TV">
+        <item name="android:windowBackground">@color/tv_bg</item>
+    </style>
+</resources>

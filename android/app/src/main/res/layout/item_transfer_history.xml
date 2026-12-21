@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    style="@style/Widget.TGPowerSuite.Card"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="8dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="12dp">
+
+        <FrameLayout
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="@drawable/bg_pill_badge_outlined">
+
+            <ImageView
+                android:id="@+id/ivHistoryKind"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_gravity="center"
+                android:contentDescription="Transfer kind"
+                android:src="@drawable/ic_download_cinema"
+                app:tint="?attr/suiteAccentSecondary" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="10dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/tvHistoryFilename"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="?attr/suiteTextPrimary"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                tools:text="Episode_04.mp4" />
+
+            <TextView
+                android:id="@+id/tvHistoryMeta"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="?attr/suiteTextSecondary"
+                android:textSize="11sp"
+                tools:text="420 MB • Dec 3, 20:40" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvHistoryStatus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_pill_badge"
+            android:paddingHorizontal="9dp"
+            android:paddingVertical="3dp"
+            android:textColor="?attr/suiteAccentPrimary"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            tools:text="COMPLETED" />
+    </LinearLayout>
+</com.google.android.material.card.MaterialCardView>

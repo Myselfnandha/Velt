@@ -1,0 +1,491 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- =================================================================== -->
+    <!-- Base Theme: Cyber Emerald (Default TG Power Suite)                  -->
+    <!-- =================================================================== -->
+    <style name="Theme.TGPowerSuite" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/suite_emerald_primary</item>
+        <item name="colorOnPrimary">@color/suite_emerald_on_primary</item>
+        <item name="colorPrimaryContainer">@color/suite_emerald_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/suite_emerald_primary</item>
+
+        <item name="colorSecondary">@color/suite_emerald_secondary</item>
+        <item name="colorOnSecondary">@color/suite_emerald_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/suite_emerald_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/suite_emerald_secondary</item>
+
+        <item name="colorTertiary">@color/suite_emerald_tertiary</item>
+        <item name="colorOnTertiary">@color/suite_emerald_text_primary</item>
+        <item name="colorTertiaryContainer">@color/suite_emerald_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/suite_emerald_tertiary</item>
+
+        <item name="android:colorBackground">@color/suite_emerald_bg</item>
+        <item name="colorOnBackground">@color/suite_emerald_text_primary</item>
+        <item name="colorSurface">@color/suite_emerald_surface</item>
+        <item name="colorOnSurface">@color/suite_emerald_text_primary</item>
+        <item name="colorSurfaceVariant">@color/suite_emerald_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/suite_emerald_text_secondary</item>
+        <item name="colorSurfaceContainerLowest">@color/suite_emerald_bg</item>
+        <item name="colorSurfaceContainerLow">@color/suite_emerald_surface</item>
+        <item name="colorSurfaceContainer">@color/suite_emerald_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/suite_emerald_surface_variant</item>
+        <item name="colorSurfaceContainerHighest">@color/suite_emerald_surface_high</item>
+
+        <item name="colorOutline">@color/suite_emerald_outline</item>
+        <item name="colorOutlineVariant">@color/suite_emerald_divider</item>
+        <item name="colorError">@color/suite_emerald_error</item>
+        <item name="colorOnError">@color/suite_emerald_text_primary</item>
+        <item name="colorErrorContainer">@color/suite_emerald_error_container</item>
+        <item name="colorOnErrorContainer">@color/suite_emerald_error</item>
+
+        <item name="colorControlActivated">@color/suite_emerald_primary</item>
+        <item name="colorControlHighlight">@color/suite_emerald_primary_container</item>
+
+        <item name="android:windowBackground">@color/suite_emerald_bg</item>
+        <item name="android:statusBarColor">@color/suite_emerald_bg</item>
+        <item name="android:navigationBarColor">@color/suite_emerald_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+        <item name="android:windowIsFloating">false</item>
+
+        <item name="android:textColorPrimary">@color/suite_emerald_text_primary</item>
+        <item name="android:textColorSecondary">@color/suite_emerald_text_secondary</item>
+        <item name="android:textColorHint">@color/suite_emerald_text_muted</item>
+
+        <!-- TG Power Suite Custom Attributes -->
+        <item name="suiteBg">@color/suite_emerald_bg</item>
+        <item name="suiteSurface">@color/suite_emerald_surface</item>
+        <item name="suiteSurfaceVariant">@color/suite_emerald_surface_variant</item>
+        <item name="suiteSurfaceHigh">@color/suite_emerald_surface_high</item>
+        <item name="suiteDivider">@color/suite_emerald_divider</item>
+        <item name="suiteOutline">@color/suite_emerald_outline</item>
+        <item name="suiteTextPrimary">@color/suite_emerald_text_primary</item>
+        <item name="suiteTextSecondary">@color/suite_emerald_text_secondary</item>
+        <item name="suiteTextMuted">@color/suite_emerald_text_muted</item>
+        <item name="suiteAccentPrimary">@color/suite_emerald_primary</item>
+        <item name="suiteAccentPrimaryContainer">@color/suite_emerald_primary_container</item>
+        <item name="suiteOnAccentPrimary">@color/suite_emerald_on_primary</item>
+        <item name="suiteAccentSecondary">@color/suite_emerald_secondary</item>
+        <item name="suiteAccentSecondaryContainer">@color/suite_emerald_secondary_container</item>
+        <item name="suiteAccentTertiary">@color/suite_emerald_tertiary</item>
+        <item name="suiteHeaderGlowStart">@color/suite_emerald_glow_start</item>
+        <item name="suiteHeaderGlowEnd">@color/suite_emerald_glow_end</item>
+        <item name="suiteSuccess">@color/suite_emerald_success</item>
+        <item name="suiteWarning">@color/suite_emerald_warning</item>
+        <item name="suiteError">@color/suite_emerald_error</item>
+        <item name="suiteErrorContainer">@color/suite_emerald_error_container</item>
+
+        <!-- Default Component Styles -->
+        <item name="materialCardViewStyle">@style/Widget.TGPowerSuite.Card</item>
+        <item name="textInputStyle">@style/Widget.TGPowerSuite.TextInput</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.TGPowerSuite.AlertDialog</item>
+    </style>
+
+    <style name="Theme.TGPowerSuite.CyberEmerald" parent="Theme.TGPowerSuite" />
+
+    <!-- =================================================================== -->
+    <!-- Crimson Neon Theme                                                  -->
+    <!-- =================================================================== -->
+    <style name="Theme.TGPowerSuite.CrimsonNeon" parent="Theme.TGPowerSuite">
+        <item name="colorPrimary">@color/suite_crimson_primary</item>
+        <item name="colorOnPrimary">@color/suite_crimson_on_primary</item>
+        <item name="colorPrimaryContainer">@color/suite_crimson_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/suite_crimson_primary</item>
+
+        <item name="colorSecondary">@color/suite_crimson_secondary</item>
+        <item name="colorOnSecondary">@color/suite_crimson_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/suite_crimson_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/suite_crimson_secondary</item>
+
+        <item name="colorTertiary">@color/suite_crimson_tertiary</item>
+        <item name="colorOnTertiary">@color/suite_crimson_text_primary</item>
+        <item name="colorTertiaryContainer">@color/suite_crimson_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/suite_crimson_tertiary</item>
+
+        <item name="android:colorBackground">@color/suite_crimson_bg</item>
+        <item name="colorOnBackground">@color/suite_crimson_text_primary</item>
+        <item name="colorSurface">@color/suite_crimson_surface</item>
+        <item name="colorOnSurface">@color/suite_crimson_text_primary</item>
+        <item name="colorSurfaceVariant">@color/suite_crimson_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/suite_crimson_text_secondary</item>
+        <item name="colorSurfaceContainerLowest">@color/suite_crimson_bg</item>
+        <item name="colorSurfaceContainerLow">@color/suite_crimson_surface</item>
+        <item name="colorSurfaceContainer">@color/suite_crimson_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/suite_crimson_surface_variant</item>
+        <item name="colorSurfaceContainerHighest">@color/suite_crimson_surface_high</item>
+
+        <item name="colorOutline">@color/suite_crimson_outline</item>
+        <item name="colorOutlineVariant">@color/suite_crimson_divider</item>
+        <item name="colorError">@color/suite_crimson_error</item>
+        <item name="colorOnError">@color/suite_crimson_text_primary</item>
+        <item name="colorErrorContainer">@color/suite_crimson_error_container</item>
+        <item name="colorOnErrorContainer">@color/suite_crimson_error</item>
+
+        <item name="colorControlActivated">@color/suite_crimson_primary</item>
+        <item name="colorControlHighlight">@color/suite_crimson_primary_container</item>
+
+        <item name="android:windowBackground">@color/suite_crimson_bg</item>
+        <item name="android:statusBarColor">@color/suite_crimson_bg</item>
+        <item name="android:navigationBarColor">@color/suite_crimson_bg</item>
+
+        <item name="android:textColorPrimary">@color/suite_crimson_text_primary</item>
+        <item name="android:textColorSecondary">@color/suite_crimson_text_secondary</item>
+        <item name="android:textColorHint">@color/suite_crimson_text_muted</item>
+
+        <item name="suiteBg">@color/suite_crimson_bg</item>
+        <item name="suiteSurface">@color/suite_crimson_surface</item>
+        <item name="suiteSurfaceVariant">@color/suite_crimson_surface_variant</item>
+        <item name="suiteSurfaceHigh">@color/suite_crimson_surface_high</item>
+        <item name="suiteDivider">@color/suite_crimson_divider</item>
+        <item name="suiteOutline">@color/suite_crimson_outline</item>
+        <item name="suiteTextPrimary">@color/suite_crimson_text_primary</item>
+        <item name="suiteTextSecondary">@color/suite_crimson_text_secondary</item>
+        <item name="suiteTextMuted">@color/suite_crimson_text_muted</item>
+        <item name="suiteAccentPrimary">@color/suite_crimson_primary</item>
+        <item name="suiteAccentPrimaryContainer">@color/suite_crimson_primary_container</item>
+        <item name="suiteOnAccentPrimary">@color/suite_crimson_on_primary</item>
+        <item name="suiteAccentSecondary">@color/suite_crimson_secondary</item>
+        <item name="suiteAccentSecondaryContainer">@color/suite_crimson_secondary_container</item>
+        <item name="suiteAccentTertiary">@color/suite_crimson_tertiary</item>
+        <item name="suiteHeaderGlowStart">@color/suite_crimson_glow_start</item>
+        <item name="suiteHeaderGlowEnd">@color/suite_crimson_glow_end</item>
+        <item name="suiteSuccess">@color/suite_crimson_success</item>
+        <item name="suiteWarning">@color/suite_crimson_warning</item>
+        <item name="suiteError">@color/suite_crimson_error</item>
+        <item name="suiteErrorContainer">@color/suite_crimson_error_container</item>
+    </style>
+
+    <!-- =================================================================== -->
+    <!-- Midnight Obsidian Theme                                             -->
+    <!-- =================================================================== -->
+    <style name="Theme.TGPowerSuite.MidnightObsidian" parent="Theme.TGPowerSuite">
+        <item name="colorPrimary">@color/suite_obsidian_primary</item>
+        <item name="colorOnPrimary">@color/suite_obsidian_on_primary</item>
+        <item name="colorPrimaryContainer">@color/suite_obsidian_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/suite_obsidian_primary</item>
+
+        <item name="colorSecondary">@color/suite_obsidian_secondary</item>
+        <item name="colorOnSecondary">@color/suite_obsidian_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/suite_obsidian_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/suite_obsidian_secondary</item>
+
+        <item name="colorTertiary">@color/suite_obsidian_tertiary</item>
+        <item name="colorOnTertiary">@color/suite_obsidian_text_primary</item>
+        <item name="colorTertiaryContainer">@color/suite_obsidian_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/suite_obsidian_tertiary</item>
+
+        <item name="android:colorBackground">@color/suite_obsidian_bg</item>
+        <item name="colorOnBackground">@color/suite_obsidian_text_primary</item>
+        <item name="colorSurface">@color/suite_obsidian_surface</item>
+        <item name="colorOnSurface">@color/suite_obsidian_text_primary</item>
+        <item name="colorSurfaceVariant">@color/suite_obsidian_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/suite_obsidian_text_secondary</item>
+        <item name="colorSurfaceContainerLowest">@color/suite_obsidian_bg</item>
+        <item name="colorSurfaceContainerLow">@color/suite_obsidian_surface</item>
+        <item name="colorSurfaceContainer">@color/suite_obsidian_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/suite_obsidian_surface_variant</item>
+        <item name="colorSurfaceContainerHighest">@color/suite_obsidian_surface_high</item>
+
+        <item name="colorOutline">@color/suite_obsidian_outline</item>
+        <item name="colorOutlineVariant">@color/suite_obsidian_divider</item>
+        <item name="colorError">@color/suite_obsidian_error</item>
+        <item name="colorOnError">@color/suite_obsidian_text_primary</item>
+        <item name="colorErrorContainer">@color/suite_obsidian_error_container</item>
+        <item name="colorOnErrorContainer">@color/suite_obsidian_error</item>
+
+        <item name="colorControlActivated">@color/suite_obsidian_primary</item>
+        <item name="colorControlHighlight">@color/suite_obsidian_primary_container</item>
+
+        <item name="android:windowBackground">@color/suite_obsidian_bg</item>
+        <item name="android:statusBarColor">@color/suite_obsidian_bg</item>
+        <item name="android:navigationBarColor">@color/suite_obsidian_bg</item>
+
+        <item name="android:textColorPrimary">@color/suite_obsidian_text_primary</item>
+        <item name="android:textColorSecondary">@color/suite_obsidian_text_secondary</item>
+        <item name="android:textColorHint">@color/suite_obsidian_text_muted</item>
+
+        <item name="suiteBg">@color/suite_obsidian_bg</item>
+        <item name="suiteSurface">@color/suite_obsidian_surface</item>
+        <item name="suiteSurfaceVariant">@color/suite_obsidian_surface_variant</item>
+        <item name="suiteSurfaceHigh">@color/suite_obsidian_surface_high</item>
+        <item name="suiteDivider">@color/suite_obsidian_divider</item>
+        <item name="suiteOutline">@color/suite_obsidian_outline</item>
+        <item name="suiteTextPrimary">@color/suite_obsidian_text_primary</item>
+        <item name="suiteTextSecondary">@color/suite_obsidian_text_secondary</item>
+        <item name="suiteTextMuted">@color/suite_obsidian_text_muted</item>
+        <item name="suiteAccentPrimary">@color/suite_obsidian_primary</item>
+        <item name="suiteAccentPrimaryContainer">@color/suite_obsidian_primary_container</item>
+        <item name="suiteOnAccentPrimary">@color/suite_obsidian_on_primary</item>
+        <item name="suiteAccentSecondary">@color/suite_obsidian_secondary</item>
+        <item name="suiteAccentSecondaryContainer">@color/suite_obsidian_secondary_container</item>
+        <item name="suiteAccentTertiary">@color/suite_obsidian_tertiary</item>
+        <item name="suiteHeaderGlowStart">@color/suite_obsidian_glow_start</item>
+        <item name="suiteHeaderGlowEnd">@color/suite_obsidian_glow_end</item>
+        <item name="suiteSuccess">@color/suite_obsidian_success</item>
+        <item name="suiteWarning">@color/suite_obsidian_warning</item>
+        <item name="suiteError">@color/suite_obsidian_error</item>
+        <item name="suiteErrorContainer">@color/suite_obsidian_error_container</item>
+    </style>
+
+    <!-- =================================================================== -->
+    <!-- Pure AMOLED Theme                                                   -->
+    <!-- =================================================================== -->
+    <style name="Theme.TGPowerSuite.PureAmoled" parent="Theme.TGPowerSuite">
+        <item name="colorPrimary">@color/suite_amoled_primary</item>
+        <item name="colorOnPrimary">@color/suite_amoled_on_primary</item>
+        <item name="colorPrimaryContainer">@color/suite_amoled_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/suite_amoled_primary</item>
+
+        <item name="colorSecondary">@color/suite_amoled_secondary</item>
+        <item name="colorOnSecondary">@color/suite_amoled_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/suite_amoled_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/suite_amoled_secondary</item>
+
+        <item name="colorTertiary">@color/suite_amoled_tertiary</item>
+        <item name="colorOnTertiary">@color/suite_amoled_text_primary</item>
+        <item name="colorTertiaryContainer">@color/suite_amoled_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/suite_amoled_tertiary</item>
+
+        <item name="android:colorBackground">@color/suite_amoled_bg</item>
+        <item name="colorOnBackground">@color/suite_amoled_text_primary</item>
+        <item name="colorSurface">@color/suite_amoled_surface</item>
+        <item name="colorOnSurface">@color/suite_amoled_text_primary</item>
+        <item name="colorSurfaceVariant">@color/suite_amoled_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/suite_amoled_text_secondary</item>
+        <item name="colorSurfaceContainerLowest">@color/suite_amoled_bg</item>
+        <item name="colorSurfaceContainerLow">@color/suite_amoled_surface</item>
+        <item name="colorSurfaceContainer">@color/suite_amoled_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/suite_amoled_surface_variant</item>
+        <item name="colorSurfaceContainerHighest">@color/suite_amoled_surface_high</item>
+
+        <item name="colorOutline">@color/suite_amoled_outline</item>
+        <item name="colorOutlineVariant">@color/suite_amoled_divider</item>
+        <item name="colorError">@color/suite_amoled_error</item>
+        <item name="colorOnError">@color/suite_amoled_text_primary</item>
+        <item name="colorErrorContainer">@color/suite_amoled_error_container</item>
+        <item name="colorOnErrorContainer">@color/suite_amoled_error</item>
+
+        <item name="colorControlActivated">@color/suite_amoled_primary</item>
+        <item name="colorControlHighlight">@color/suite_amoled_primary_container</item>
+
+        <item name="android:windowBackground">@color/suite_amoled_bg</item>
+        <item name="android:statusBarColor">@color/suite_amoled_bg</item>
+        <item name="android:navigationBarColor">@color/suite_amoled_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+
+        <item name="android:textColorPrimary">@color/suite_amoled_text_primary</item>
+        <item name="android:textColorSecondary">@color/suite_amoled_text_secondary</item>
+        <item name="android:textColorHint">@color/suite_amoled_text_muted</item>
+
+        <item name="suiteBg">@color/suite_amoled_bg</item>
+        <item name="suiteSurface">@color/suite_amoled_surface</item>
+        <item name="suiteSurfaceVariant">@color/suite_amoled_surface_variant</item>
+        <item name="suiteSurfaceHigh">@color/suite_amoled_surface_high</item>
+        <item name="suiteDivider">@color/suite_amoled_divider</item>
+        <item name="suiteOutline">@color/suite_amoled_outline</item>
+        <item name="suiteTextPrimary">@color/suite_amoled_text_primary</item>
+        <item name="suiteTextSecondary">@color/suite_amoled_text_secondary</item>
+        <item name="suiteTextMuted">@color/suite_amoled_text_muted</item>
+        <item name="suiteAccentPrimary">@color/suite_amoled_primary</item>
+        <item name="suiteAccentPrimaryContainer">@color/suite_amoled_primary_container</item>
+        <item name="suiteOnAccentPrimary">@color/suite_amoled_on_primary</item>
+        <item name="suiteAccentSecondary">@color/suite_amoled_secondary</item>
+        <item name="suiteAccentSecondaryContainer">@color/suite_amoled_secondary_container</item>
+        <item name="suiteAccentTertiary">@color/suite_amoled_tertiary</item>
+        <item name="suiteHeaderGlowStart">@color/suite_amoled_glow_start</item>
+        <item name="suiteHeaderGlowEnd">@color/suite_amoled_glow_end</item>
+        <item name="suiteSuccess">@color/suite_amoled_success</item>
+        <item name="suiteWarning">@color/suite_amoled_warning</item>
+        <item name="suiteError">@color/suite_amoled_error</item>
+        <item name="suiteErrorContainer">@color/suite_amoled_error_container</item>
+    </style>
+
+    <!-- =================================================================== -->
+    <!-- Clean Daylight Theme (Always Light Parent, even in night mode)      -->
+    <!-- =================================================================== -->
+    <style name="Theme.TGPowerSuite.CleanDaylight" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/suite_daylight_primary</item>
+        <item name="colorOnPrimary">@color/suite_daylight_on_primary</item>
+        <item name="colorPrimaryContainer">@color/suite_daylight_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/suite_daylight_on_primary_container</item>
+
+        <item name="colorSecondary">@color/suite_daylight_secondary</item>
+        <item name="colorOnSecondary">@color/suite_daylight_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/suite_daylight_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/suite_daylight_on_secondary_container</item>
+
+        <item name="colorTertiary">@color/suite_daylight_tertiary</item>
+        <item name="colorOnTertiary">@color/suite_daylight_on_primary</item>
+        <item name="colorTertiaryContainer">@color/suite_daylight_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/suite_daylight_on_tertiary_container</item>
+
+        <item name="android:colorBackground">@color/suite_daylight_bg</item>
+        <item name="colorOnBackground">@color/suite_daylight_text_primary</item>
+        <item name="colorSurface">@color/suite_daylight_surface</item>
+        <item name="colorOnSurface">@color/suite_daylight_text_primary</item>
+        <item name="colorSurfaceVariant">@color/suite_daylight_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/suite_daylight_text_secondary</item>
+        <item name="colorSurfaceContainerLowest">@color/suite_daylight_bg</item>
+        <item name="colorSurfaceContainerLow">@color/suite_daylight_surface</item>
+        <item name="colorSurfaceContainer">@color/suite_daylight_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/suite_daylight_surface_variant</item>
+        <item name="colorSurfaceContainerHighest">@color/suite_daylight_surface_high</item>
+
+        <item name="colorOutline">@color/suite_daylight_outline</item>
+        <item name="colorOutlineVariant">@color/suite_daylight_divider</item>
+        <item name="colorError">@color/suite_daylight_error</item>
+        <item name="colorOnError">@color/suite_daylight_on_primary</item>
+        <item name="colorErrorContainer">@color/suite_daylight_error_container</item>
+        <item name="colorOnErrorContainer">@color/suite_daylight_error</item>
+
+        <item name="colorControlActivated">@color/suite_daylight_primary</item>
+        <item name="colorControlHighlight">@color/suite_daylight_primary_container</item>
+
+        <item name="android:windowBackground">@color/suite_daylight_bg</item>
+        <item name="android:statusBarColor">@color/suite_daylight_bg</item>
+        <item name="android:navigationBarColor">@color/suite_daylight_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+        <item name="android:windowIsFloating">false</item>
+
+        <item name="android:textColorPrimary">@color/suite_daylight_text_primary</item>
+        <item name="android:textColorSecondary">@color/suite_daylight_text_secondary</item>
+        <item name="android:textColorHint">@color/suite_daylight_text_muted</item>
+
+        <item name="suiteBg">@color/suite_daylight_bg</item>
+        <item name="suiteSurface">@color/suite_daylight_surface</item>
+        <item name="suiteSurfaceVariant">@color/suite_daylight_surface_variant</item>
+        <item name="suiteSurfaceHigh">@color/suite_daylight_surface_high</item>
+        <item name="suiteDivider">@color/suite_daylight_divider</item>
+        <item name="suiteOutline">@color/suite_daylight_outline</item>
+        <item name="suiteTextPrimary">@color/suite_daylight_text_primary</item>
+        <item name="suiteTextSecondary">@color/suite_daylight_text_secondary</item>
+        <item name="suiteTextMuted">@color/suite_daylight_text_muted</item>
+        <item name="suiteAccentPrimary">@color/suite_daylight_primary</item>
+        <item name="suiteAccentPrimaryContainer">@color/suite_daylight_primary_container</item>
+        <item name="suiteOnAccentPrimary">@color/suite_daylight_on_primary</item>
+        <item name="suiteAccentSecondary">@color/suite_daylight_secondary</item>
+        <item name="suiteAccentSecondaryContainer">@color/suite_daylight_secondary_container</item>
+        <item name="suiteAccentTertiary">@color/suite_daylight_tertiary</item>
+        <item name="suiteHeaderGlowStart">@color/suite_daylight_glow_start</item>
+        <item name="suiteHeaderGlowEnd">@color/suite_daylight_glow_end</item>
+        <item name="suiteSuccess">@color/suite_daylight_success</item>
+        <item name="suiteWarning">@color/suite_daylight_warning</item>
+        <item name="suiteError">@color/suite_daylight_error</item>
+        <item name="suiteErrorContainer">@color/suite_daylight_error_container</item>
+
+        <item name="materialCardViewStyle">@style/Widget.TGPowerSuite.Card</item>
+        <item name="textInputStyle">@style/Widget.TGPowerSuite.TextInput</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.TGPowerSuite.AlertDialog</item>
+    </style>
+
+    <style name="Theme.TGPowerSuite.ShareDialog" parent="Theme.TGPowerSuite">
+        <item name="android:windowIsFloating">false</item>
+    </style>
+
+    <!-- =================================================================== -->
+    <!-- Dialog Overlay                                                      -->
+    <!-- =================================================================== -->
+    <style name="ThemeOverlay.TGPowerSuite.AlertDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="colorSurfaceContainerHigh">?attr/suiteSurface</item>
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.TGPowerSuite.Dialog20</item>
+    </style>
+
+    <style name="ShapeAppearance.TGPowerSuite.Dialog20" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">20dp</item>
+    </style>
+
+    <!-- =================================================================== -->
+    <!-- Reusable Component & Shape Styles                                   -->
+    <!-- =================================================================== -->
+    <style name="Widget.TGPowerSuite.Card" parent="Widget.Material3.CardView.Filled">
+        <item name="cardBackgroundColor">?attr/suiteSurface</item>
+        <item name="strokeColor">?attr/suiteOutline</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="cardCornerRadius">18dp</item>
+        <item name="cardElevation">0dp</item>
+        <item name="rippleColor">?attr/suiteAccentPrimaryContainer</item>
+    </style>
+
+    <style name="Widget.TGPowerSuite.Card.Elevated" parent="Widget.TGPowerSuite.Card">
+        <item name="cardBackgroundColor">?attr/suiteSurfaceVariant</item>
+        <item name="strokeColor">?attr/suiteOutline</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="cardCornerRadius">18dp</item>
+        <item name="cardElevation">0dp</item>
+    </style>
+
+    <style name="Widget.TGPowerSuite.Button.Primary" parent="Widget.Material3.Button">
+        <item name="backgroundTint">@color/selector_button_primary_bg</item>
+        <item name="android:textColor">@color/selector_button_primary_text</item>
+        <item name="iconTint">@color/selector_button_primary_text</item>
+        <item name="android:textStyle">bold</item>
+        <item name="cornerRadius">12dp</item>
+        <item name="rippleColor">?attr/suiteAccentPrimaryContainer</item>
+    </style>
+
+    <style name="Widget.TGPowerSuite.Button.Secondary" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="strokeColor">@color/selector_button_secondary_stroke</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="android:textColor">@color/selector_button_secondary_text</item>
+        <item name="iconTint">@color/selector_button_secondary_text</item>
+        <item name="android:textStyle">bold</item>
+        <item name="cornerRadius">12dp</item>
+        <item name="rippleColor">?attr/suiteAccentSecondaryContainer</item>
+    </style>
+
+    <style name="Widget.TGPowerSuite.TextInput" parent="Widget.Material3.TextInputLayout.OutlinedBox">
+        <item name="boxBackgroundMode">outline</item>
+        <item name="boxBackgroundColor">?attr/suiteSurfaceVariant</item>
+        <item name="boxStrokeColor">@color/selector_text_input_stroke</item>
+        <item name="boxStrokeWidth">1dp</item>
+        <item name="boxStrokeWidthFocused">1.5dp</item>
+        <item name="boxCornerRadiusTopStart">14dp</item>
+        <item name="boxCornerRadiusTopEnd">14dp</item>
+        <item name="boxCornerRadiusBottomStart">14dp</item>
+        <item name="boxCornerRadiusBottomEnd">14dp</item>
+        <item name="hintTextColor">?attr/suiteAccentPrimary</item>
+        <item name="android:textColorHint">?attr/suiteTextMuted</item>
+        <item name="startIconTint">?attr/suiteTextSecondary</item>
+        <item name="endIconTint">?attr/suiteTextSecondary</item>
+    </style>
+
+    <style name="ShapeAppearance.TGPowerSuite.Thumb12" parent="ShapeAppearance.Material3.Corner.Medium">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">12dp</item>
+    </style>
+
+    <style name="Widget.TGPowerSuite.BottomNav" parent="Widget.Material3.BottomNavigationView">
+        <item name="android:background">@drawable/bg_floating_bottom_nav</item>
+        <item name="itemIconTint">@color/selector_bottom_nav_color</item>
+        <item name="itemTextColor">@color/selector_bottom_nav_color</item>
+        <item name="itemActiveIndicatorStyle">@style/Widget.TGPowerSuite.BottomNav.ActiveIndicator</item>
+        <item name="itemRippleColor">@color/suite_nav_dark_active</item>
+        <item name="itemIconSize">20dp</item>
+        <item name="itemTextAppearanceActiveBoldEnabled">true</item>
+        <item name="labelVisibilityMode">labeled</item>
+        <item name="elevation">10dp</item>
+    </style>
+
+    <style name="Widget.TGPowerSuite.BottomNav.ActiveIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
+        <item name="android:color">@color/suite_nav_dark_active</item>
+        <item name="android:width">76dp</item>
+        <item name="android:height">44dp</item>
+        <item name="shapeAppearance">@style/ShapeAppearance.TGPowerSuite.NavPill</item>
+    </style>
+
+    <style name="ShapeAppearance.TGPowerSuite.NavPill" parent="ShapeAppearance.Material3.Corner.Full">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">22dp</item>
+    </style>
+
+    <style name="Widget.TGPowerSuite.Chip.Filter" parent="Widget.Material3.Chip.Filter">
+        <item name="chipBackgroundColor">@color/selector_chip_bg</item>
+        <item name="chipStrokeColor">@color/selector_chip_stroke</item>
+        <item name="chipStrokeWidth">1dp</item>
+        <item name="checkedIconTint">?attr/suiteAccentPrimary</item>
+        <item name="android:textColor">?attr/suiteTextPrimary</item>
+    </style>
+</resources>

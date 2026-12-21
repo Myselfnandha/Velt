@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingTop="12dp"
+    android:paddingBottom="6dp">
+
+    <TextView
+        android:id="@+id/tvSectionTitle"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:textColor="?attr/suiteTextPrimary"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        tools:text="Transfer History" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnSectionAction"
+        style="@style/Widget.Material3.Button.TextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="34dp"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:minWidth="0dp"
+        android:paddingHorizontal="10dp"
+        android:textColor="?attr/suiteAccentSecondary"
+        android:textSize="12sp"
+        android:visibility="gone"
+        tools:text="Clear"
+        tools:visibility="visible" />
+</LinearLayout>

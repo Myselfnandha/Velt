@@ -1,0 +1,465 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+    --font-heading: var(--font-sans);
+    --font-sans: 'Geist Variable', sans-serif;
+    --color-sidebar-ring: var(--sidebar-ring);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar: var(--sidebar);
+    --color-chart-5: var(--chart-5);
+    --color-chart-4: var(--chart-4);
+    --color-chart-3: var(--chart-3);
+    --color-chart-2: var(--chart-2);
+    --color-chart-1: var(--chart-1);
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    --radius-sm: calc(var(--radius) * 0.6);
+    --radius-md: calc(var(--radius) * 0.8);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) * 1.4);
+    --radius-2xl: calc(var(--radius) * 1.8);
+    --radius-3xl: calc(var(--radius) * 2.2);
+    --radius-4xl: calc(var(--radius) * 2.6);
+    --color-invert-foreground: var(--invert-foreground);
+    --color-invert: var(--invert);
+    --color-warning-foreground: var(--warning-foreground);
+    --color-warning: var(--warning);
+    --color-info-foreground: var(--info-foreground);
+    --color-info: var(--info);
+    --color-success-foreground: var(--success-foreground);
+    --color-success: var(--success);
+    --color-destructive-foreground: var(--destructive-foreground);
+}
+
+:root {
+    color-scheme: light;
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.145 0 0);
+    --card: oklch(1 0 0);
+    --card-foreground: oklch(0.145 0 0);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.145 0 0);
+    --primary: oklch(0.205 0 0);
+    --primary-foreground: oklch(0.985 0 0);
+    --secondary: oklch(0.97 0 0);
+    --secondary-foreground: oklch(0.205 0 0);
+    --muted: oklch(0.97 0 0);
+    --muted-foreground: oklch(0.556 0 0);
+    --accent: oklch(0.97 0 0);
+    --accent-foreground: oklch(0.205 0 0);
+    --destructive: oklch(0.577 0.245 27.325);
+    --border: oklch(0.922 0 0);
+    --input: oklch(0.922 0 0);
+    --ring: oklch(0.708 0 0);
+    --chart-1: oklch(0.87 0 0);
+    --chart-2: oklch(0.556 0 0);
+    --chart-3: oklch(0.439 0 0);
+    --chart-4: oklch(0.371 0 0);
+    --chart-5: oklch(0.269 0 0);
+    --radius: 0.625rem;
+    --sidebar: oklch(0.985 0 0);
+    --sidebar-foreground: oklch(0.145 0 0);
+    --sidebar-primary: oklch(0.205 0 0);
+    --sidebar-primary-foreground: oklch(0.985 0 0);
+    --sidebar-accent: oklch(0.97 0 0);
+    --sidebar-accent-foreground: oklch(0.205 0 0);
+    --sidebar-border: oklch(0.922 0 0);
+    --sidebar-ring: oklch(0.708 0 0);
+    --destructive-foreground: var(--color-red-800);
+    --success: var(--color-emerald-500);
+    --success-foreground: var(--color-emerald-900);
+    --info: var(--color-violet-500);
+    --info-foreground: var(--color-violet-900);
+    --warning: var(--color-yellow-500);
+    --warning-foreground: var(--color-yellow-900);
+    --invert: var(--color-zinc-900);
+    --invert-foreground: var(--color-zinc-50);
+}
+
+.dark {
+    color-scheme: dark;
+    --background: oklch(0.145 0 0);
+    --foreground: oklch(0.985 0 0);
+    --card: oklch(0.205 0 0);
+    --card-foreground: oklch(0.985 0 0);
+    --popover: oklch(0.205 0 0);
+    --popover-foreground: oklch(0.985 0 0);
+    --primary: oklch(0.922 0 0);
+    --primary-foreground: oklch(0.205 0 0);
+    --secondary: oklch(0.269 0 0);
+    --secondary-foreground: oklch(0.985 0 0);
+    --muted: oklch(0.269 0 0);
+    --muted-foreground: oklch(0.78 0 0);
+    --accent: oklch(0.269 0 0);
+    --accent-foreground: oklch(0.985 0 0);
+    --destructive: oklch(0.704 0.191 22.216);
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: oklch(0.556 0 0);
+    --chart-1: oklch(0.87 0 0);
+    --chart-2: oklch(0.556 0 0);
+    --chart-3: oklch(0.439 0 0);
+    --chart-4: oklch(0.371 0 0);
+    --chart-5: oklch(0.269 0 0);
+    --sidebar: oklch(0.205 0 0);
+    --sidebar-foreground: oklch(0.985 0 0);
+    --sidebar-primary: oklch(0.488 0.243 264.376);
+    --sidebar-primary-foreground: oklch(0.985 0 0);
+    --sidebar-accent: oklch(0.269 0 0);
+    --sidebar-accent-foreground: oklch(0.985 0 0);
+    --sidebar-border: oklch(1 0 0 / 10%);
+    --sidebar-ring: oklch(0.556 0 0);
+    --destructive-foreground: var(--color-red-600);
+    --success: var(--color-emerald-500);
+    --success-foreground: var(--color-emerald-600);
+    --info: var(--color-violet-500);
+    --info-foreground: var(--color-violet-600);
+    --warning: var(--color-yellow-500);
+    --warning-foreground: var(--color-yellow-600);
+    --invert: var(--color-zinc-700);
+    --invert-foreground: var(--color-zinc-50);
+}
+
+.cyber-emerald {
+    color-scheme: dark;
+    --background: oklch(0.12 0.025 240);
+    --foreground: oklch(0.97 0.01 160);
+    --card: oklch(0.155 0.03 235 / 85%);
+    --card-foreground: oklch(0.97 0.01 160);
+    --popover: oklch(0.145 0.03 238);
+    --popover-foreground: oklch(0.97 0.01 160);
+    --primary: oklch(0.75 0.20 160);
+    --primary-foreground: oklch(0.12 0.025 240);
+    --secondary: oklch(0.20 0.04 220);
+    --secondary-foreground: oklch(0.92 0.05 160);
+    --muted: oklch(0.18 0.025 235);
+    --muted-foreground: oklch(0.78 0.025 195);
+    --accent: oklch(0.24 0.05 175 / 50%);
+    --accent-foreground: oklch(0.95 0.04 160);
+    --destructive: oklch(0.704 0.191 22.216);
+    --border: oklch(0.38 0.07 175 / 30%);
+    --input: oklch(0.30 0.05 180 / 35%);
+    --ring: oklch(0.75 0.20 160);
+    --chart-1: oklch(0.75 0.20 160);
+    --chart-2: oklch(0.72 0.16 210);
+    --chart-3: oklch(0.78 0.14 140);
+    --chart-4: oklch(0.65 0.18 240);
+    --chart-5: oklch(0.82 0.12 180);
+    --sidebar: oklch(0.14 0.025 240);
+    --sidebar-foreground: oklch(0.97 0.01 160);
+    --sidebar-primary: oklch(0.75 0.20 160);
+    --sidebar-primary-foreground: oklch(0.12 0.025 240);
+    --sidebar-accent: oklch(0.22 0.04 220);
+    --sidebar-accent-foreground: oklch(0.95 0.04 160);
+    --sidebar-border: oklch(0.38 0.07 175 / 30%);
+    --sidebar-ring: oklch(0.75 0.20 160);
+    --destructive-foreground: var(--color-red-400);
+    --success: var(--color-emerald-500);
+    --success-foreground: var(--color-emerald-400);
+    --info: var(--color-cyan-500);
+    --info-foreground: var(--color-cyan-400);
+    --warning: var(--color-amber-500);
+    --warning-foreground: var(--color-amber-400);
+    --invert: var(--color-zinc-800);
+    --invert-foreground: var(--color-zinc-50);
+}
+
+.crimson-neon {
+    color-scheme: dark;
+    --background: oklch(0.12 0.03 340);
+    --foreground: oklch(0.98 0.01 350);
+    --card: oklch(0.155 0.035 345 / 85%);
+    --card-foreground: oklch(0.98 0.01 350);
+    --popover: oklch(0.145 0.035 342);
+    --popover-foreground: oklch(0.98 0.01 350);
+    --primary: oklch(0.68 0.24 18);
+    --primary-foreground: oklch(0.98 0.01 350);
+    --secondary: oklch(0.22 0.05 320);
+    --secondary-foreground: oklch(0.94 0.04 350);
+    --muted: oklch(0.19 0.03 335);
+    --muted-foreground: oklch(0.78 0.035 320);
+    --accent: oklch(0.26 0.08 18 / 45%);
+    --accent-foreground: oklch(0.98 0.03 350);
+    --destructive: oklch(0.65 0.24 25);
+    --border: oklch(0.42 0.09 18 / 32%);
+    --input: oklch(0.32 0.06 20 / 35%);
+    --ring: oklch(0.68 0.24 18);
+    --chart-1: oklch(0.68 0.24 18);
+    --chart-2: oklch(0.72 0.20 330);
+    --chart-3: oklch(0.78 0.16 50);
+    --chart-4: oklch(0.62 0.22 300);
+    --chart-5: oklch(0.82 0.14 15);
+    --sidebar: oklch(0.14 0.03 340);
+    --sidebar-foreground: oklch(0.98 0.01 350);
+    --sidebar-primary: oklch(0.68 0.24 18);
+    --sidebar-primary-foreground: oklch(0.98 0.01 350);
+    --sidebar-accent: oklch(0.24 0.05 320);
+    --sidebar-accent-foreground: oklch(0.98 0.03 350);
+    --sidebar-border: oklch(0.42 0.09 18 / 32%);
+    --sidebar-ring: oklch(0.68 0.24 18);
+    --destructive-foreground: var(--color-red-400);
+    --success: var(--color-emerald-500);
+    --success-foreground: var(--color-emerald-400);
+    --info: var(--color-sky-500);
+    --info-foreground: var(--color-sky-400);
+    --warning: var(--color-amber-500);
+    --warning-foreground: var(--color-amber-400);
+    --invert: var(--color-zinc-800);
+    --invert-foreground: var(--color-zinc-50);
+}
+
+.crimson-grid {
+    background-image:
+        radial-gradient(ellipse 80% 60% at 50% -15%, rgba(244, 63, 94, 0.12), rgba(168, 85, 247, 0.05), transparent 75%),
+        linear-gradient(to right, rgba(244, 63, 94, 0.02) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(244, 63, 94, 0.02) 1px, transparent 1px);
+    background-size: 100% 100%, 48px 48px, 48px 48px;
+}
+
+.cyber-grid {
+    background-image:
+        radial-gradient(ellipse 80% 60% at 50% -15%, rgba(16, 185, 129, 0.12), rgba(6, 182, 212, 0.05), transparent 75%),
+        linear-gradient(to right, rgba(16, 185, 129, 0.02) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(16, 185, 129, 0.02) 1px, transparent 1px);
+    background-size: 100% 100%, 48px 48px, 48px 48px;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body,
+  #root {
+    @apply h-full overflow-hidden;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
+}
+
+.contain-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 280px 240px;
+  contain: layout style paint;
+}
+
+.contain-row {
+  content-visibility: auto;
+  contain-intrinsic-size: 100% 48px;
+  contain: layout style paint;
+}
+
+/* Smooth GPU-composited scroll container & zero nested card blur readbacks */
+.cinema-scroll-smooth {
+  scroll-behavior: smooth;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  will-change: scroll-position;
+}
+
+.cinema-date-panel,
+.cinema-date-panel .cinema-media-card,
+.cinema-media-card .backdrop-blur-md {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Continuous Row-Major Cross-Date Panels Flow */
+.cinema-date-panels-flow {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+}
+
+.cinema-date-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  width: 100%;
+}
+
+.cinema-date-panel {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+/* Single Continuous Uniform Media Grid */
+.cinema-cross-date-grid {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 225px), 1fr));
+  grid-auto-rows: 1fr;
+  gap: 14px;
+  align-items: stretch;
+}
+
+/* Date container: participates in parent grid via display:contents */
+.cinema-date-container {
+  display: contents;
+}
+
+.cinema-cross-date-grid-fit {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr));
+  grid-auto-rows: 1fr;
+  gap: 12px;
+}
+
+.cinema-cross-date-grid-dense {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 225px), 1fr));
+  grid-auto-rows: 1fr;
+  gap: 14px;
+}
+
+.cinema-cross-date-grid-large {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  grid-auto-rows: 1fr;
+  gap: 16px;
+}
+
+.cinema-media-card {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+/* Custom Minimalist Cyber Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--foreground) 16%, transparent);
+  border-radius: 9999px;
+  transition: background-color 0.2s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--foreground) 35%, transparent);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--foreground) 20%, transparent) transparent;
+}
+
+.scrollbar-none {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+/* Mobile & Low-Power Performance Optimizations */
+@media (max-width: 768px) {
+  /* Eliminate CPU-heavy continuous pulse loops on mobile */
+  .animate-pulse {
+    animation: none !important;
+  }
+
+  /* Snappier UI rendering without long transition delays */
+  .animate-in {
+    animation-duration: 0.1s !important;
+  }
+
+  .cinema-date-panel {
+    transition: none !important;
+  }
+
+  /* Downgrade heavy backdrop-blur filters to reduce mobile GPU composite overhead */
+  .backdrop-blur-xl,
+  .backdrop-blur-2xl,
+  .backdrop-blur-3xl {
+    backdrop-filter: blur(6px) !important;
+    -webkit-backdrop-filter: blur(6px) !important;
+  }
+}
+
+/* Accessible Reduced-Motion Support */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+    will-change: auto !important;
+  }
+
+  .animate-pulse,
+  .animate-spin,
+  .tg-progress-indeterminate {
+    animation: none !important;
+  }
+}
+
+/* Disable mismatched component transitions during atomic theme switching */
+.theme-switching,
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
+}
+
+@keyframes tg-progress-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(280%);
+  }
+}
+
+.tg-progress-indeterminate {
+  width: 38%;
+  animation: tg-progress-slide 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}

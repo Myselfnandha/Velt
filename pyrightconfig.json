@@ -1,0 +1,17 @@
+{
+  "venvPath": ".",
+  "venv": "venv",
+  "extraPaths": [
+    "backend"
+  ],
+  "exclude": [
+    "backups",
+    "scratch",
+    "dist",
+    "venv",
+    "frontend",
+    "rust_core",
+    "android",
+    "backend/tests"
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "name": "Velt",
+  "short_name": "Velt",
+  "description": "High-Performance MTProto Uploader, Channel Media Sniffer & Streaming Proxy for Telegram",
+  "start_url": "/?pwa=1",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#090d16",
+  "theme_color": "#090d16",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Uploader",
+      "short_name": "Upload",
+      "description": "Upload files and folders directly to Telegram Cloud",
+      "url": "/#uploader",
+      "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    },
+    {
+      "name": "Channel Sniffer",
+      "short_name": "Sniffer",
+      "description": "Monitor watched channels and auto-dispatch to FDM",
+      "url": "/#sniffer",
+      "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    },
+    {
+      "name": "Transfer History",
+      "short_name": "History",
+      "description": "View upload history and export audit logs",
+      "url": "/#history",
+      "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    },
+    {
+      "name": "Cinema Theater",
+      "short_name": "Cinema",
+      "description": "Real-time Telegram video playback & channel archive stream",
+      "url": "/#cinema",
+      "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    }
+  ]
+}

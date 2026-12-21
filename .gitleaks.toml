@@ -1,0 +1,12 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic test and doc placeholders"
+regexes = [
+  '''0123456789abcdef(0123456789abcdef)?''',
+  '''a1b2c3d4e5f6\.\.\.''',
+  '''dGVzdF90b2tlbg==''',
+  '''resolve_v3_principal''',
+  '''price/funding/OI''',
+]

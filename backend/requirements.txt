@@ -1,0 +1,25 @@
+fastapi>=0.100.0
+uvicorn[standard]>=0.23.0
+python-socketio>=5.8.0
+python-multipart>=0.0.6
+telethon==1.45.0
+cryptg>=0.4.0
+python-magic>=0.4.27; sys_platform != 'win32'
+python-magic-bin>=0.4.14; sys_platform == 'win32'
+aiofiles>=23.1.0
+aiosqlite>=0.19.0
+Pillow>=10.0.0
+pydantic>=2.0.0
+python-dotenv>=1.0.0
+httpx>=0.24.0
+pystray>=0.19.5
+psutil>=5.9.0
+qrcode>=7.4.2
+sqlalchemy[asyncio]>=2.0.35
+asyncpg>=0.29.0
+alembic>=1.13.3
+cryptography>=42.0.0
+webauthn>=3.0.0
+pytest>=7.0.0
+pytest-asyncio>=0.21.0
+guessit>=3.8.0

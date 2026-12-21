@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- TG Power Suite Semantic Theme Attributes -->
+    <attr name="suiteBg" format="color" />
+    <attr name="suiteSurface" format="color" />
+    <attr name="suiteSurfaceVariant" format="color" />
+    <attr name="suiteSurfaceHigh" format="color" />
+    <attr name="suiteDivider" format="color" />
+    <attr name="suiteOutline" format="color" />
+
+    <attr name="suiteTextPrimary" format="color" />
+    <attr name="suiteTextSecondary" format="color" />
+    <attr name="suiteTextMuted" format="color" />
+
+    <attr name="suiteAccentPrimary" format="color" />
+    <attr name="suiteAccentPrimaryContainer" format="color" />
+    <attr name="suiteOnAccentPrimary" format="color" />
+    <attr name="suiteAccentSecondary" format="color" />
+    <attr name="suiteAccentSecondaryContainer" format="color" />
+    <attr name="suiteAccentTertiary" format="color" />
+
+    <attr name="suiteHeaderGlowStart" format="color" />
+    <attr name="suiteHeaderGlowEnd" format="color" />
+
+    <attr name="suiteSuccess" format="color" />
+    <attr name="suiteWarning" format="color" />
+    <attr name="suiteError" format="color" />
+    <attr name="suiteErrorContainer" format="color" />
+</resources>

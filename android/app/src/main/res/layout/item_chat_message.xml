@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    style="@style/Widget.TGPowerSuite.Card"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="10dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="13dp">
+
+        <!-- Header: Sender + Timestamp -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvMsgSender"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="?attr/suiteAccentPrimary"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                tools:text="Movie Releases" />
+
+            <TextView
+                android:id="@+id/tvMsgDate"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:textColor="?attr/suiteTextMuted"
+                android:textSize="11sp"
+                tools:text="Dec 3, 20:15" />
+        </LinearLayout>
+
+        <!-- Message Body with Linkify support -->
+        <TextView
+            android:id="@+id/tvMsgText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:lineSpacingMultiplier="1.15"
+            android:linksClickable="true"
+            android:textColor="?attr/suiteTextPrimary"
+            android:textColorLink="?attr/suiteAccentSecondary"
+            android:textIsSelectable="true"
+            android:textSize="13sp"
+            tools:text="Check out https://example.com for details." />
+
+        <!-- Extra Link Chips (when Telegram TextUrl differs from visible text) -->
+        <LinearLayout
+            android:id="@+id/msgExtraLinksContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="vertical"
+            android:visibility="gone" />
+
+        <!-- Inline Media Attachment Card -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/msgMediaCard"
+            style="@style/Widget.TGPowerSuite.Card.Elevated"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:visibility="gone"
+            app:cardCornerRadius="14dp"
+            tools:visibility="visible">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="10dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:layout_width="78dp"
+                        android:layout_height="58dp"
+                        app:cardBackgroundColor="?attr/suiteSurfaceHigh"
+                        app:cardCornerRadius="12dp"
+                        app:cardElevation="0dp"
+                        app:strokeColor="?attr/suiteOutline"
+                        app:strokeWidth="1dp">
+
+                        <com.google.android.material.imageview.ShapeableImageView
+                            android:id="@+id/ivMsgMediaThumb"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:contentDescription="Media thumbnail"
+                            android:scaleType="centerCrop"
+                            app:shapeAppearanceOverlay="@style/ShapeAppearance.TGPowerSuite.Thumb12" />
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tvMsgMediaFilename"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:maxLines="2"
+                            android:textColor="?attr/suiteTextPrimary"
+                            android:textSize="13sp"
+                            android:textStyle="bold"
+                            tools:text="Sample.Movie.1080p.mkv" />
+
+                        <TextView
+                            android:id="@+id/tvMsgMediaMeta"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="3dp"
+                            android:textColor="?attr/suiteAccentSecondary"
+                            android:textSize="11sp"
+                            android:textStyle="bold"
+                            tools:text="VIDEO • 2.00 GB • 01:30:20" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnMsgStream"
+                        style="@style/Widget.TGPowerSuite.Button.Primary"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="Stream"
+                        android:textSize="12sp"
+                        app:icon="@drawable/ic_play_cinema"
+                        app:iconSize="14dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnMsgDownload"
+                        style="@style/Widget.TGPowerSuite.Button.Secondary"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:text="Download"
+                        android:textSize="12sp"
+                        app:icon="@drawable/ic_download_cinema"
+                        app:iconSize="14dp" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+    </LinearLayout>
+</com.google.android.material.card.MaterialCardView>

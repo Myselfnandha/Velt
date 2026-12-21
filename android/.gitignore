@@ -1,0 +1,14 @@
+.gradle/
+.kotlin/
+build/
+*/build/
+local.properties
+*.iml
+.idea/
+.cxx/
+captures/
+app/release.keystore
+keystore.properties
+*.keystore
+*.jks
+tg_core_rust/target/

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Velt</string>
+    <string name="share_to_telegram">Upload to Velt</string>
+
+    <!-- Bottom Navigation -->
+    <string name="nav_cinema">Cinema</string>
+    <string name="nav_transfers">Transfers</string>
+    <string name="nav_chats">Chats</string>
+    <string name="nav_settings">Settings</string>
+    <string name="nav_sniffer">Sniffer</string>
+
+    <!-- Notification Channels -->
+    <string name="notif_channel_stream_name">Streaming &amp; Active Transfers</string>
+    <string name="notif_channel_stream_desc">Keeps local MTProto streaming proxy and active media transfers running.</string>
+    <string name="notif_channel_transfers_name">Transfer Alerts</string>
+    <string name="notif_channel_transfers_desc">Notifies when downloads or uploads complete or fail.</string>
+    <string name="notif_channel_sniffer_name">Watchlist Sniffer Alerts</string>
+    <string name="notif_channel_sniffer_desc">Alerts when monitored chats match your watchlist rules.</string>
+
+    <!-- Service Notifications -->
+    <string name="notif_stream_title">TG Stream Proxy Active</string>
+    <string name="notif_stream_body">Local HTTP Range server running for external player</string>
+    <string name="notif_action_stop">Stop</string>
+    <string name="notif_download_title">Downloading %1$s</string>
+    <string name="notif_download_complete">Saved %1$s to Downloads/Velt</string>
+    <string name="notif_download_failed">Download failed: %1$s</string>
+    <string name="notif_upload_title">Uploading %1$s</string>
+    <string name="notif_upload_complete">Uploaded %1$s</string>
+    <string name="notif_sniffer_match_title">New match in %1$s</string>
+
+    <!-- External Player -->
+    <string name="chooser_watch_with">Play stream with</string>
+    <string name="error_no_player_found">No external video or media player found on device.</string>
+</resources>

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en" class="h-full overflow-hidden">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Velt - Telegram Cloud & Streaming Engine</title>
+    <meta name="description" content="High-performance Telegram MTProto Cloud Uploader, Channel Sniffer, and Video Streaming Cinema Engine powered by ReUI." />
+    <meta name="theme-color" content="#090d16" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      .tg-boot-splash {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        background: #090b10;
+        color: #f4f4f5;
+        font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+      }
+      @media (prefers-color-scheme: light) {
+        .tg-boot-splash {
+          background: #f8fafc;
+          color: #0f172a;
+        }
+      }
+      .tg-boot-top-line {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 3px;
+        background: rgba(16, 185, 129, 0.16);
+        overflow: hidden;
+      }
+      .tg-boot-top-line::after,
+      .tg-boot-track-fill {
+        content: '';
+        display: block;
+        height: 100%;
+        width: 42%;
+        border-radius: 9999px;
+        background: linear-gradient(90deg, #10b981, #38bdf8, #10b981);
+        animation: tg-boot-slide 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+      .tg-boot-track {
+        width: min(260px, 76vw);
+        height: 5px;
+        border-radius: 9999px;
+        background: rgba(148, 163, 184, 0.2);
+        overflow: hidden;
+      }
+      @keyframes tg-boot-slide {
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(260%); }
+      }
+    </style>
+  </head>
+  <body class="bg-background text-foreground antialiased h-full overflow-hidden">
+    <div id="root" class="h-full w-full overflow-hidden">
+      <div class="tg-boot-splash" role="progressbar" aria-label="Loading Velt">
+        <div class="tg-boot-top-line"></div>
+        <div style="font-size: 13px; font-weight: 600; letter-spacing: 0.02em;">Velt</div>
+        <div class="tg-boot-track"><div class="tg-boot-track-fill"></div></div>
+        <div style="font-size: 11px; opacity: 0.65; font-family: ui-monospace, monospace;">Loading interface...</div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

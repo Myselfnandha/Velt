@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- TG Power Suite TV Semantic Theme Attributes -->
+    <attr name="tv_bg" format="color" />
+    <attr name="tv_surface" format="color" />
+    <attr name="tv_surface_variant" format="color" />
+    <attr name="tv_surface_high" format="color" />
+    <attr name="tv_divider" format="color" />
+    <attr name="tv_outline" format="color" />
+
+    <attr name="tv_text_primary" format="color" />
+    <attr name="tv_text_secondary" format="color" />
+    <attr name="tv_text_muted" format="color" />
+
+    <attr name="tv_accent_primary" format="color" />
+    <attr name="tv_accent_primary_container" format="color" />
+    <attr name="tv_on_accent_primary" format="color" />
+    <attr name="tv_accent_secondary" format="color" />
+    <attr name="tv_accent_secondary_container" format="color" />
+    <attr name="tv_accent_tertiary" format="color" />
+    <attr name="tv_accent_tertiary_container" format="color" />
+
+    <attr name="tv_success" format="color" />
+    <attr name="tv_on_success" format="color" />
+    <attr name="tv_warning" format="color" />
+    <attr name="tv_error" format="color" />
+    <attr name="tv_error_container" format="color" />
+    <attr name="tv_on_error" format="color" />
+</resources>

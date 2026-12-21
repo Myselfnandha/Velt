@@ -1,0 +1,32 @@
+services:
+  tpot.g:
+    image: ghcr.io/myselfnandha/tpot.g:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tpot.g
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8088:8088"
+    volumes:
+      - tpot.g_data:/app/backend/data
+      - tpot.g_sessions:/app/backend/sessions
+      - tpot.g_downloads:/app/backend/downloads
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8088
+      - TG_HOST=0.0.0.0
+      - TG_PORT=8088
+      - TG_API_ID=${TG_API_ID:-}
+      - TG_API_HASH=${TG_API_HASH:-}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8088/api/system/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  tpot.g_data:
+  tpot.g_sessions:
+  tpot.g_downloads:

@@ -1,0 +1,69 @@
+# Maintainer: Velt Contributors
+pkgname=tpot.g
+pkgver=1.1.0
+pkgrel=1
+pkgdesc="Local-first Telegram media streaming, turbo uploader, and cinema suite powered by Rust"
+arch=('x86_64' 'aarch64')
+url="https://github.com/Myselfnandha/Velt"
+license=('MIT')
+depends=('python' 'ffmpeg' 'file')
+optdepends=('vlc: native desktop media playback with resume sync')
+makedepends=('rust' 'cargo' 'nodejs' 'npm' 'python-pip' 'python-virtualenv' 'pkgconf' 'openssl')
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "${srcdir}/T.pot.g-${pkgver}"
+
+  # Build Rust streaming core
+  cd rust_core
+  cargo build --release --locked
+  cd ..
+
+  # Build React frontend
+  cd frontend
+  npm ci --no-audit
+  npm run build
+  cd ..
+}
+
+package() {
+  cd "${srcdir}/T.pot.g-${pkgver}"
+
+  install -dm755 "${pkgdir}/opt/tpot.g" "${pkgdir}/usr/bin"
+  cp -r backend "${pkgdir}/opt/tpot.g/"
+  rm -rf "${pkgdir}/opt/tpot.g/backend/tests" \
+         "${pkgdir}/opt/tpot.g/backend/data" \
+         "${pkgdir}/opt/tpot.g/backend/sessions"
+  cp -r frontend/dist "${pkgdir}/opt/tpot.g/frontend-dist"
+  mkdir -p "${pkgdir}/opt/tpot.g/frontend"
+  mv "${pkgdir}/opt/tpot.g/frontend-dist" "${pkgdir}/opt/tpot.g/frontend/dist"
+  cp -r assets "${pkgdir}/opt/tpot.g/"
+  install -Dm644 alembic.ini "${pkgdir}/opt/tpot.g/alembic.ini"
+  install -Dm755 rust_core/target/release/tg-rust-core "${pkgdir}/usr/local/bin/tg-rust-core"
+
+  python3 -m venv "${pkgdir}/opt/tpot.g/venv"
+  "${pkgdir}/opt/tpot.g/venv/bin/pip" install --no-cache-dir -r backend/requirements.txt
+
+  cat > "${pkgdir}/usr/bin/tpot.g" <<'EOF'
+#!/usr/bin/env bash
+exec /opt/tpot.g/venv/bin/python /opt/tpot.g/backend/run.py --no-tray "$@"
+EOF
+  chmod 0755 "${pkgdir}/usr/bin/tpot.g"
+
+  install -Dm644 assets/tg-power-suite.png "${pkgdir}/usr/share/icons/hicolor/256x256/apps/tpot.g.png"
+  install -Dm644 packaging/linux/tpot.g.service "${pkgdir}/usr/lib/systemd/user/tpot.g.service"
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+
+  install -dm755 "${pkgdir}/usr/share/applications"
+  cat > "${pkgdir}/usr/share/applications/tpot.g.desktop" <<'EOF'
+[Desktop Entry]
+Name=Velt
+Comment=Local-first Telegram Media Streaming & Turbo Suite
+Exec=/usr/bin/tpot.g
+Icon=tpot.g
+Terminal=false
+Type=Application
+Categories=AudioVideo;Network;
+EOF
+}

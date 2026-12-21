@@ -1,0 +1,78 @@
+# ==============================================================================
+# TG Power Suite — Docker Build Ignore
+# Eliminates unnecessary context transfer (>250MB -> <100KB)
+# ==============================================================================
+
+# Git & Repository metadata
+.git
+.gitignore
+.gitattributes
+.github
+.vscode
+.agents
+.agents-local
+
+# Virtual environments & Python cache
+venv
+.venv
+env
+**/__pycache__
+*.py[cod]
+*$py.class
+**/.pytest_cache
+.coverage
+htmlcov
+
+# Node & Frontend dependencies/builds
+node_modules
+**/node_modules
+frontend/dist
+
+# Submodules and auxiliary directories
+telegram-fdm-proxy
+ZeroGravity
+linux
+windows
+scripts
+
+# Rust build artifacts
+rust_core/target
+**/target
+
+# Local session files, credentials, and databases (never bake into images)
+.env
+.env.*
+backend/.env
+backend/.env.*
+*.session
+*.session*
+backend/sessions
+backend/sessions/*
+backend/data
+backend/data/*
+backend/temp_uploads
+backend/temp_uploads/*
+backend/downloads
+backend/downloads/*
+backend/data/stream_cache
+backend/data/stream_cache/*
+backend/scripts
+backend/backup
+backend/backups
+docs
+backups
+scratch
+benchmark_results
+android
+dist
+packaging
+backend/tests
+/*.html
+*.md
+
+# Logs and temporary files
+*.log
+*.log.*
+*.tmp
+.DS_Store
+Thumbs.db

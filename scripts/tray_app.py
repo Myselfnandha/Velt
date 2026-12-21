@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+TPot.G — Linux System Tray Companion (Static Icon Edition)
+Displays a rock-solid static tray icon without panel re-draws or flickering.
+Provides background desktop notifications and 1-click launchers for Dashboard, Cinema, Sniffer, and Settings.
+"""
+
+import os
+import sys
+import time
+import socket
+import urllib.request
+import json
+import webbrowser
+import subprocess
+import threading
+from pathlib import Path
+from typing import Optional
+from PIL import Image, ImageDraw
+
+try:
+    import pystray
+except ImportError:
+    print("[ERROR] pystray is not installed. Run: pip install pystray")
+    sys.exit(1)
+
+# Application Paths
+SCRIPT_DIR = Path(__file__).resolve().parent
+ROOT_DIR = SCRIPT_DIR.parent
+ASSETS_DIR = ROOT_DIR / "assets"
+if not ASSETS_DIR.exists():
+    ASSETS_DIR = ROOT_DIR / "frontend" / "assets"
+
+def _load_env_setting(key: str, default: str = "") -> str:
+    env_val = os.getenv(key)
+    if env_val:
+        return env_val.strip()
+    for env_path in (ROOT_DIR / ".env", ROOT_DIR / "backend" / ".env"):
+        if not env_path.exists():
+            continue
+        try:
+            for raw_line in env_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                if k.strip() == key:
+                    cleaned = v.split("#", 1)[0].strip().strip('"').strip("'")
+                    if cleaned:
+                        return cleaned
+        except Exception:
+            pass
+    return default
+
+
+def _resolve_port() -> int:
+    raw = _load_env_setting("PORT", "8088")
+    try:
+        parsed = int(raw)
+        return parsed if 1 <= parsed <= 65535 else 8088
+    except ValueError:
+        return 8088
+
+
+PORT = _resolve_port()
+_RAW_HOST = _load_env_setting("HOST", "127.0.0.1")
+_CONNECT_HOST = "127.0.0.1" if _RAW_HOST in ("0.0.0.0", "::", "") else _RAW_HOST
+API_AUTH_TOKEN = _load_env_setting("API_AUTH_TOKEN", "")
+API_BASE = f"http://{_CONNECT_HOST}:{PORT}/api"
+
+# Single Instance Socket Lock
+_LOCK_PORT = 49888
+_lock_socket = None
+
+def acquire_single_instance_lock() -> bool:
+    global _lock_socket
+    try:
+        _lock_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        _lock_socket.bind(("127.0.0.1", _LOCK_PORT))
+        _lock_socket.listen(1)
+        return True
+    except socket.error:
+        return False
+
+# Desktop Notification Helper
+def send_notification(title: str, message: str, icon_path: Optional[str] = None):
+    try:
+        cmd = ["notify-send", "-a", "TPot.G", title, message]
+        if icon_path and Path(icon_path).exists():
+            cmd.extend(["-i", str(icon_path)])
+        elif (ASSETS_DIR / "icon-192.png").exists():
+            cmd.extend(["-i", str(ASSETS_DIR / "icon-192.png")])
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception as e:
+        print(f"[Notify] Failed to send notification: {e}")
+
+# High-DPI Static Tray Icon
+def get_static_tray_icon() -> Image.Image:
+    """Loads a crisp, high-DPI static icon without dynamic redraw badges."""
+    size = 64
+    base_icon_path = ASSETS_DIR / "tg-power-suite.png"
+    if not base_icon_path.exists():
+        base_icon_path = ASSETS_DIR / "icon-192.png"
+    if not base_icon_path.exists():
+        base_icon_path = ASSETS_DIR / "tray_icon.png"
+
+    if base_icon_path.exists():
+        try:
+            return Image.open(str(base_icon_path)).convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
+        except Exception:
+            pass
+
+    # Procedural fallback
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    draw.ellipse((4, 4, size - 4, size - 4), fill="#6c5ce7", outline="#00cec9", width=3)
+    points = [(size * 0.25, size * 0.5), (size * 0.75, size * 0.25), (size * 0.55, size * 0.75), (size * 0.45, size * 0.55)]
+    draw.polygon(points, fill="#ffffff")
+    return img
+
+
+class LinuxTrayApp:
+    def __init__(self):
+        self.icon = None
+        self.is_running = True
+        self.known_completed_task_ids = set()
+        self.first_poll = True
+
+    def fetch_api(self, endpoint: str, method: str = "GET", payload: Optional[dict] = None) -> Optional[dict]:
+        try:
+            url = f"{API_BASE}/{endpoint.lstrip('/')}"
+            req = urllib.request.Request(url, method=method)
+            req.add_header("Content-Type", "application/json")
+            if API_AUTH_TOKEN:
+                req.add_header("Authorization", f"Bearer {API_AUTH_TOKEN}")
+                req.add_header("X-API-Key", API_AUTH_TOKEN)
+            data_bytes = json.dumps(payload).encode("utf-8") if payload else None
+            with urllib.request.urlopen(req, data=data_bytes, timeout=2.0) as response:
+                if 200 <= response.status < 300:
+                    return json.loads(response.read().decode("utf-8"))
+        except Exception:
+            return None
+        return None
+
+    def poll_notifications(self):
+        """Background thread monitoring tasks ONLY for desktop notifications without touching icon image."""
+        while self.is_running:
+            try:
+                tasks = self.fetch_api("/tasks")
+                if isinstance(tasks, list):
+                    for t in tasks:
+                        t_id = t.get("id")
+                        t_status = t.get("status")
+                        t_filename = t.get("filename", "File")
+                        t_chat = t.get("chat_name", "Telegram")
+
+                        if t_id and t_status == "completed":
+                            if not self.first_poll and t_id not in self.known_completed_task_ids:
+                                send_notification(
+                                    "🎉 Upload Complete",
+                                    f"'{t_filename}' was successfully sent to {t_chat}!"
+                                )
+                            self.known_completed_task_ids.add(t_id)
+                        elif t_id and t_status == "failed":
+                            if not self.first_poll and t_id not in self.known_completed_task_ids:
+                                err = t.get("error", "Unknown error")
+                                send_notification("❌ Upload Failed", f"'{t_filename}': {err}")
+                                self.known_completed_task_ids.add(t_id)
+
+                    self.first_poll = False
+            except Exception as e:
+                print(f"[TrayApp] Polling notice: {e}")
+
+            time.sleep(3.0)
+
+    def open_url(self, path: str = ""):
+        target = f"http://{_CONNECT_HOST}:{PORT}/{path.lstrip('/')}"
+        webbrowser.open(target)
+
+    def pause_all_uploads(self):
+        self.fetch_api("/upload/batch/pause", method="POST")
+        send_notification("Uploads Paused", "All active uploads have been paused.")
+
+    def resume_all_uploads(self):
+        self.fetch_api("/upload/batch/resume", method="POST")
+        send_notification("Uploads Resumed", "Resuming active upload queue...")
+
+    def restart_backend_service(self):
+        try:
+            send_notification("TPot.G", "Restarting background service...")
+            subprocess.run(["systemctl", "--user", "restart", "tg-power-suite.service"], check=False)
+        except Exception as e:
+            print(f"[TrayApp] Failed to restart service: {e}")
+
+    def quit_tray(self):
+        self.is_running = False
+        if self.icon:
+            self.icon.stop()
+
+    def build_menu(self):
+        return pystray.Menu(
+            pystray.MenuItem("🚀 Open TPot.G", lambda: self.open_url(""), default=True),
+            pystray.MenuItem("🎬 Cinema & Streamer", lambda: self.open_url("#cinema")),
+            pystray.MenuItem("📥 Sniffer & Proxy", lambda: self.open_url("#sniffer")),
+            pystray.MenuItem("⚙️ Settings & Auth", lambda: self.open_url("#settings")),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("⏸️ Pause All Uploads", lambda: self.pause_all_uploads()),
+            pystray.MenuItem("▶️ Resume All Uploads", lambda: self.resume_all_uploads()),
+            pystray.MenuItem("🔄 Restart Backend Service", lambda: self.restart_backend_service()),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("🚪 Quit Tray", lambda: self.quit_tray())
+        )
+
+    def run(self):
+        if not acquire_single_instance_lock():
+            print("[TrayApp] TPot.G Tray is already running. Exiting.")
+            sys.exit(0)
+
+        # Load static icon once
+        static_img = get_static_tray_icon()
+        self.icon = pystray.Icon(
+            "tg_power_suite_tray",
+            static_img,
+            "TPot.G",
+            self.build_menu()
+        )
+
+        # Start desktop notification monitor in background
+        monitor_thread = threading.Thread(target=self.poll_notifications, daemon=True)
+        monitor_thread.start()
+
+        send_notification("TPot.G", "System Tray Active.")
+
+        # Run tray loop (blocks main thread)
+        self.icon.run()
+
+
+if __name__ == "__main__":
+    app = LinuxTrayApp()
+    app.run()

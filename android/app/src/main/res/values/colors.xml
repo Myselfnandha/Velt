@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- =================================================================== -->
+    <!-- Legacy Cinema Aliases (kept for smooth handoff with existing XML)   -->
+    <!-- =================================================================== -->
+    <color name="cinema_bg">#070D17</color>
+    <color name="cinema_surface">#0E1726</color>
+    <color name="cinema_surface_variant">#152236</color>
+    <color name="cinema_surface_high">#1C2D45</color>
+    <color name="cinema_outline">#1E3548</color>
+    <color name="cinema_divider">#162336</color>
+
+    <color name="cinema_emerald">#10B981</color>
+    <color name="cinema_emerald_dark">#059669</color>
+    <color name="cinema_emerald_container">#0E2B2A</color>
+    <color name="cinema_sky">#22D3EE</color>
+    <color name="cinema_sky_container">#0E2A3B</color>
+    <color name="cinema_violet">#8B5CF6</color>
+    <color name="cinema_violet_container">#21173D</color>
+
+    <color name="cinema_text_primary">#F8FAFC</color>
+    <color name="cinema_text_secondary">#94A3B8</color>
+    <color name="cinema_text_muted">#64748B</color>
+    <color name="cinema_on_accent">#041510</color>
+
+    <color name="cinema_success">#10B981</color>
+    <color name="cinema_warning">#F59E0B</color>
+    <color name="cinema_error">#EF4444</color>
+    <color name="cinema_error_container">#35141A</color>
+
+    <!-- =================================================================== -->
+    <!-- Theme 1: Cyber Emerald (Default TG Power Suite Theme)               -->
+    <!-- =================================================================== -->
+    <color name="suite_emerald_bg">#070D17</color>
+    <color name="suite_emerald_surface">#101412</color>
+    <color name="suite_emerald_surface_variant">#152236</color>
+    <color name="suite_emerald_surface_high">#1C2D45</color>
+    <color name="suite_emerald_outline">#1E3548</color>
+    <color name="suite_emerald_divider">#162336</color>
+
+    <color name="suite_emerald_primary">#7BD8B1</color>
+    <color name="suite_emerald_primary_container">#0E2B2A</color>
+    <color name="suite_emerald_on_primary">#041510</color>
+    <color name="suite_emerald_secondary">#22D3EE</color>
+    <color name="suite_emerald_secondary_container">#1B3B30</color>
+    <color name="suite_emerald_on_secondary">#04141C</color>
+    <color name="suite_emerald_tertiary">#8B5CF6</color>
+    <color name="suite_emerald_tertiary_container">#21173D</color>
+
+    <color name="suite_emerald_text_primary">#F8FAFC</color>
+    <color name="suite_emerald_text_secondary">#94A3B8</color>
+    <color name="suite_emerald_text_muted">#64748B</color>
+
+    <color name="suite_emerald_glow_start">#2E10B981</color>
+    <color name="suite_emerald_glow_end">#00070D17</color>
+
+    <color name="suite_emerald_success">#10B981</color>
+    <color name="suite_emerald_warning">#F59E0B</color>
+    <color name="suite_emerald_error">#FFB4AB</color>
+    <color name="suite_emerald_error_container">#35141A</color>
+
+    <!-- =================================================================== -->
+    <!-- Theme 2: Crimson Neon                                               -->
+    <!-- =================================================================== -->
+    <color name="suite_crimson_bg">#0C0710</color>
+    <color name="suite_crimson_surface">#170E1D</color>
+    <color name="suite_crimson_surface_variant">#22152B</color>
+    <color name="suite_crimson_surface_high">#2C1B38</color>
+    <color name="suite_crimson_outline">#3E223D</color>
+    <color name="suite_crimson_divider">#26162E</color>
+
+    <color name="suite_crimson_primary">#F43F5E</color>
+    <color name="suite_crimson_primary_container">#341422</color>
+    <color name="suite_crimson_on_primary">#FFF5F7</color>
+    <color name="suite_crimson_secondary">#38BDF8</color>
+    <color name="suite_crimson_secondary_container">#12273D</color>
+    <color name="suite_crimson_on_secondary">#04141F</color>
+    <color name="suite_crimson_tertiary">#A855F7</color>
+    <color name="suite_crimson_tertiary_container">#2B143D</color>
+
+    <color name="suite_crimson_text_primary">#FDF4F7</color>
+    <color name="suite_crimson_text_secondary">#B8A3BE</color>
+    <color name="suite_crimson_text_muted">#7C6685</color>
+
+    <color name="suite_crimson_glow_start">#2EF43F5E</color>
+    <color name="suite_crimson_glow_end">#000C0710</color>
+
+    <color name="suite_crimson_success">#10B981</color>
+    <color name="suite_crimson_warning">#F59E0B</color>
+    <color name="suite_crimson_error">#EF4444</color>
+    <color name="suite_crimson_error_container">#38131A</color>
+
+    <!-- =================================================================== -->
+    <!-- Theme 3: Midnight Obsidian                                          -->
+    <!-- =================================================================== -->
+    <color name="suite_obsidian_bg">#09090B</color>
+    <color name="suite_obsidian_surface">#131317</color>
+    <color name="suite_obsidian_surface_variant">#1C1C22</color>
+    <color name="suite_obsidian_surface_high">#26262E</color>
+    <color name="suite_obsidian_outline">#2E2E38</color>
+    <color name="suite_obsidian_divider">#1F1F27</color>
+
+    <color name="suite_obsidian_primary">#38BDF8</color>
+    <color name="suite_obsidian_primary_container">#0F2738</color>
+    <color name="suite_obsidian_on_primary">#04131D</color>
+    <color name="suite_obsidian_secondary">#10B981</color>
+    <color name="suite_obsidian_secondary_container">#0F2924</color>
+    <color name="suite_obsidian_on_secondary">#041510</color>
+    <color name="suite_obsidian_tertiary">#A78BFA</color>
+    <color name="suite_obsidian_tertiary_container">#231B3E</color>
+
+    <color name="suite_obsidian_text_primary">#FAFAFA</color>
+    <color name="suite_obsidian_text_secondary">#A1A1AA</color>
+    <color name="suite_obsidian_text_muted">#71717A</color>
+
+    <color name="suite_obsidian_glow_start">#2E38BDF8</color>
+    <color name="suite_obsidian_glow_end">#0009090B</color>
+
+    <color name="suite_obsidian_success">#10B981</color>
+    <color name="suite_obsidian_warning">#F59E0B</color>
+    <color name="suite_obsidian_error">#EF4444</color>
+    <color name="suite_obsidian_error_container">#35141A</color>
+
+    <!-- =================================================================== -->
+    <!-- Theme 4: Pure AMOLED                                                -->
+    <!-- =================================================================== -->
+    <color name="suite_amoled_bg">#000000</color>
+    <color name="suite_amoled_surface">#080B10</color>
+    <color name="suite_amoled_surface_variant">#11161F</color>
+    <color name="suite_amoled_surface_high">#192130</color>
+    <color name="suite_amoled_outline">#1F2B3D</color>
+    <color name="suite_amoled_divider">#121822</color>
+
+    <color name="suite_amoled_primary">#10B981</color>
+    <color name="suite_amoled_primary_container">#09241E</color>
+    <color name="suite_amoled_on_primary">#041510</color>
+    <color name="suite_amoled_secondary">#22D3EE</color>
+    <color name="suite_amoled_secondary_container">#0A2230</color>
+    <color name="suite_amoled_on_secondary">#04141C</color>
+    <color name="suite_amoled_tertiary">#A78BFA</color>
+    <color name="suite_amoled_tertiary_container">#211A3B</color>
+
+    <color name="suite_amoled_text_primary">#F8FAFC</color>
+    <color name="suite_amoled_text_secondary">#94A3B8</color>
+    <color name="suite_amoled_text_muted">#64748B</color>
+
+    <color name="suite_amoled_glow_start">#2610B981</color>
+    <color name="suite_amoled_glow_end">#00000000</color>
+
+    <color name="suite_amoled_success">#10B981</color>
+    <color name="suite_amoled_warning">#F59E0B</color>
+    <color name="suite_amoled_error">#EF4444</color>
+    <color name="suite_amoled_error_container">#35141A</color>
+
+    <!-- =================================================================== -->
+    <!-- Theme 5: Clean Daylight (Default Light Mode matching UI Specs)      -->
+    <!-- =================================================================== -->
+    <color name="suite_daylight_bg">#F5F7FA</color>
+    <color name="suite_daylight_surface">#F6FBF5</color>
+    <color name="suite_daylight_surface_variant">#ECEFF4</color>
+    <color name="suite_daylight_surface_high">#E2E8F0</color>
+    <color name="suite_daylight_outline">#E2E8F0</color>
+    <color name="suite_daylight_divider">#E5E7EB</color>
+
+    <color name="suite_daylight_primary">#005D42</color>
+    <color name="suite_daylight_primary_container">#CBEAD9</color>
+    <color name="suite_daylight_on_primary">#FFFFFF</color>
+    <color name="suite_daylight_on_primary_container">#003D2B</color>
+    <color name="suite_daylight_secondary">#127A3E</color>
+    <color name="suite_daylight_secondary_container">#E6F4EC</color>
+    <color name="suite_daylight_on_secondary">#FFFFFF</color>
+    <color name="suite_daylight_on_secondary_container">#0A5228</color>
+    <color name="suite_daylight_tertiary">#B91C1C</color>
+    <color name="suite_daylight_tertiary_container">#FEE2E2</color>
+    <color name="suite_daylight_on_tertiary_container">#7F1D1D</color>
+
+    <color name="suite_daylight_text_primary">#0F172A</color>
+    <color name="suite_daylight_text_secondary">#475569</color>
+    <color name="suite_daylight_text_muted">#64748B</color>
+
+    <color name="suite_daylight_glow_start">#140039A6</color>
+    <color name="suite_daylight_glow_end">#00F5F7FA</color>
+
+    <color name="suite_daylight_success">#127A3E</color>
+    <color name="suite_daylight_warning">#D97706</color>
+    <color name="suite_daylight_error">#BA1A1A</color>
+    <color name="suite_daylight_error_container">#FEE2E2</color>
+
+    <!-- Floating Mobile Bottom Nav & TV Sidebar Dark Chrome -->
+    <color name="suite_nav_dark_bg">#1E232A</color>
+    <color name="suite_nav_dark_surface">#272D36</color>
+    <color name="suite_nav_dark_active">#005D42</color>
+    <color name="suite_nav_dark_text_muted">#94A3B8</color>
+
+    <!-- =================================================================== -->
+    <!-- Shared Scrims (always dark over media thumbnails across all themes) -->
+    <!-- =================================================================== -->
+    <color name="suite_scrim_transparent">#00070D17</color>
+    <color name="suite_scrim_mid">#44070D17</color>
+    <color name="suite_scrim_dark">#CC070D17</color>
+    <color name="suite_scrim_text_white">#FFFFFF</color>
+    <color name="suite_play_overlay_bg">#AA070D17</color>
+    <color name="suite_play_overlay_stroke">#66FFFFFF</color>
+</resources>

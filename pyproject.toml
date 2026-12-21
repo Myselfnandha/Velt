@@ -1,0 +1,26 @@
+[tool.ruff]
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+  "E9",
+  "F",
+  "S102",
+  "S105",
+  "S106",
+  "S307",
+  "S324",
+  "S501",
+  "S506",
+  "S602",
+  "S605",
+  "S608",
+]
+ignore = [
+  # Legacy debt: silent try/except/pass blocks in MTProto cleanup/teardown paths; track and replace with explicit logging incrementally.
+  "S110",
+  # Legacy debt: broad except Exception handlers across async workers/routes; narrow exception types incrementally.
+  "BLE001",
+  # Legacy debt: assert statements in non-test helpers; replace with explicit ValueError/RuntimeError checks incrementally.
+  "S101",
+]

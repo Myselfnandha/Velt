@@ -1,0 +1,28 @@
+[package]
+name = "tg-rust-core"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tg_core_common = { path = "../tg_core_common" }
+tokio = { version = "1", features = ["full"] }
+grammers-client = "0.11"
+grammers-session = "0.11"
+grammers-tl-types = "0.11"
+grammers-mtsender = "0.11"
+axum = "0.8"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+base64 = "0.22"
+bytes = "1.0"
+futures = "0.3"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+opt-level = 2
+codegen-units = 16
+lto = "thin"
+strip = true
+panic = "unwind"
+debug = false

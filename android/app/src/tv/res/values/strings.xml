@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tv_cinema_title">Cinema</string>
+    <string name="tv_chats_title">Chats</string>
+    <string name="tv_transfers_title">Transfers</string>
+    <string name="tv_settings_title">Settings</string>
+    <string name="tv_sniffer_title">Sniffer</string>
+    <string name="tv_auth_title">Sign In</string>
+    <string name="tv_fetch_api_keys">Fetch API Keys &amp; Login</string>
+    <string name="tv_phone_number_hint">Phone Number</string>
+    <string name="tv_flag_secure_active">Made By Nandha</string>
+    <string name="tv_4k_cinema_vault">4K Cinema Vault</string>
+    <string name="tv_pick_file">Pick File</string>
+    <string name="tv_upload">Upload</string>
+    <string name="tv_download">Download</string>
+    <string name="tv_pause">Pause</string>
+    <string name="tv_cancel">Cancel</string>
+    <string name="tv_queue_all">Queue All</string>
+    <string name="tv_clear_log">Clear Log</string>
+    <string name="tv_scan_now">Scan Now</string>
+    <string name="tv_add_rule">Add Rule</string>
+    <string name="tv_suite_theme">Suite Theme</string>
+    <string name="tv_clean_daylight">Clean Daylight</string>
+    <string name="tv_api_credentials">API Credentials</string>
+    <string name="tv_turbo_pool">Turbo Pool</string>
+    <string name="tv_player">Player</string>
+    <string name="tv_cache">Cache</string>
+</resources>

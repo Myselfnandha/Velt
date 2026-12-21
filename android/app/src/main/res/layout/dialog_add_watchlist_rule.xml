@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingHorizontal="20dp"
+    android:paddingTop="12dp"
+    android:paddingBottom="6dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Target Channel / Chat"
+        android:textColor="?attr/suiteAccentSecondary"
+        android:textSize="12sp"
+        android:textStyle="bold" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnRulePickChat"
+        style="@style/Widget.TGPowerSuite.Button.Secondary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:gravity="start|center_vertical"
+        android:text="Select Channel or Chat..." />
+
+    <com.google.android.material.textfield.TextInputLayout
+        style="@style/Widget.TGPowerSuite.TextInput"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:hint="Match pattern (keywords, *, or regex:...)">
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/etRulePattern"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:inputType="text"
+            android:maxLines="1"
+            android:textColor="?attr/suiteTextPrimary" />
+    </com.google.android.material.textfield.TextInputLayout>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:text="Examples: 1080p, 4k  |  * (all media)  |  regex:S\\d{2}E\\d{2}"
+        android:textColor="?attr/suiteTextMuted"
+        android:textSize="11sp" />
+
+    <TextView
+        android:id="@+id/tvRuleError"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:textColor="?attr/suiteError"
+        android:textSize="12sp"
+        android:visibility="gone" />
+</LinearLayout>

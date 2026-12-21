@@ -1,0 +1,16 @@
+[Unit]
+Description=Velt Linux System Tray Companion
+After=graphical-session.target tg-power-suite.service
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+WorkingDirectory=__APP_DIR__
+ExecStart=__APP_DIR__/venv/bin/python __APP_DIR__/scripts/tray_app.py
+Restart=always
+RestartSec=3
+Environment=PYTHONUNBUFFERED=1
+Environment=DISPLAY=:0.0
+
+[Install]
+WantedBy=graphical-session.target

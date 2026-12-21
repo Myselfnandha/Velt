@@ -1,0 +1,14 @@
+[Unit]
+Description=Velt Rust MTProto Core Daemon
+After=network.target network-online.target
+ConditionPathExists=__APP_DIR__/rust_core/target/release/tg-rust-core
+
+[Service]
+Type=simple
+WorkingDirectory=__APP_DIR__
+ExecStart=__APP_DIR__/rust_core/target/release/tg-rust-core
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
