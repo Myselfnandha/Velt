@@ -69,7 +69,7 @@ jobs:
         with:
           path: android/app/src/main/jniLibs/arm64-v8a
           key: jni-android-arm64-v8a-${{ hashFiles('android/tg_core_rust/src/**', 'android/tg_core_rust/Cargo.toml', 'android/tg_core_rust/Cargo.lock') }}
-      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2
         if: steps.verify-jni-cache.outputs.cache-hit != 'true'
         with:
           tool: cargo-ndk
@@ -169,7 +169,7 @@ jobs:
           workspaces: android/tg_core_rust
           key: android-${{ matrix.abi }}
           cache-on-failure: true
-      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2
         if: steps.jni-cache.outputs.cache-hit != 'true'
         with:
           tool: cargo-ndk,sccache
