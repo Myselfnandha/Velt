@@ -217,6 +217,8 @@ def test_wait_for_health_stops_when_event_set(monkeypatch):
 def test_run_server_fresh_launch_starts_browser_opener_thread(monkeypatch, tmp_path):
     _patch_paths(monkeypatch, tmp_path)
     monkeypatch.delenv("TG_TEST_MODE", raising=False)
+    # keep unit test from running alembic migrations (fileConfig disables existing loggers)
+    monkeypatch.setattr(backend_run, "ROOT_DIR", tmp_path)
     monkeypatch.setattr(backend_run, "PORT", 18094)
     monkeypatch.setattr(backend_run, "setup_file_logging", lambda: None)
     monkeypatch.setattr(
