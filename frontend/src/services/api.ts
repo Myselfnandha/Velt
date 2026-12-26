@@ -1,5 +1,6 @@
 import type { ContextualErrorInfo } from '@/components/ErrorStateBanner';
 import type {
+  AppSettingsResponse,
   AuthStatus,
   DeviceAuthStatus,
   SecondaryAuthStatus,
@@ -24,6 +25,7 @@ import type {
   SnifferFeedItem,
   SystemNetworkInfo,
   TelemetryStats,
+  UpdateSettingsResponse,
   UploadHistoryItem,
   WatchlistItem,
 } from '@/types';
@@ -267,6 +269,18 @@ class ApiService {
   async revokeLanDevice(deviceId: string): Promise<{ success: boolean; device_id: string }> {
     return this.request(`/api/auth/lan/devices/${encodeURIComponent(deviceId)}/revoke`, {
       method: 'POST',
+    });
+  }
+
+  async getSettings(): Promise<AppSettingsResponse> {
+    return this.request<AppSettingsResponse>('/api/settings');
+  }
+
+  async updateSettings(settings: Record<string, string | number | boolean>): Promise<UpdateSettingsResponse> {
+    return this.request<UpdateSettingsResponse>('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ settings }),
     });
   }
 

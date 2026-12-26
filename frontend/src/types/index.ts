@@ -829,3 +829,17 @@ export interface ReleaseWatchlistCreatePayload {
   auto_notify?: boolean;
 }
 
+export interface AppSettingsResponse {
+  TG_API_ID?: string;
+  TG_API_HASH?: string;
+  TG_PHONE?: string;
+  TG_BOT_TOKEN?: string;
+  [key: string]: string | undefined;
+}
+
+export interface UpdateSettingsResponse {
+  success: boolean;
+  message: string;
+  updated?: string[];
+}
+

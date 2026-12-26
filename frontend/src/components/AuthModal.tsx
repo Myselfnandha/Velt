@@ -13,6 +13,10 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import {
   AlertTriangle,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  HelpCircle,
   KeyRound,
   Loader2,
   Lock,
@@ -20,9 +24,11 @@ import {
   Phone,
   QrCode,
   RefreshCw,
+  Settings2,
   ShieldCheck,
   Smartphone,
 } from 'lucide-react';
+import { ApiCredentialsGuideModal } from '@/components/ApiCredentialsGuideModal';
 import {
   QrExpiryBar,
   QrScannedOverlay,
@@ -53,6 +59,18 @@ export const AuthModal: React.FC = () => {
   const [isApproving, setIsApproving] = useState<boolean>(false);
   const [twoFactorOrigin, setTwoFactorOrigin] = useState<'qr' | 'code'>('code');
   const [twoFactorHint, setTwoFactorHint] = useState<string | null>(null);
+
+  const [apiCheckState, setApiCheckState] = useState<'idle' | 'checking' | 'missing' | 'configured'>('idle');
+  const [isEditingApi, setIsEditingApi] = useState(false);
+  const [apiId, setApiId] = useState('');
+  const [apiHash, setApiHash] = useState('');
+  const [apiHashMasked, setApiHashMasked] = useState('');
+  const [showApiHash, setShowApiHash] = useState(false);
+  const [apiSaving, setApiSaving] = useState(false);
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [justSavedApi, setJustSavedApi] = useState(false);
+  const [isGuideOpen, setIsGuideOpen] = useState(false);
+
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const approveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const qrStartInFlightRef = useRef(false);
@@ -62,9 +80,14 @@ export const AuthModal: React.FC = () => {
     modalOpenRef.current = isAuthModalOpen;
   }, [isAuthModalOpen]);
 
+  const isApiStepActive =
+    !authStatus?.authenticated && (apiCheckState === 'missing' || isEditingApi);
+
   const isQrTimerActive =
     isAuthModalOpen &&
     !authStatus?.authenticated &&
+    apiCheckState === 'configured' &&
+    !isEditingApi &&
     loginMethod === 'qr' &&
     step !== '2fa' &&
     Boolean(qrImage) &&
@@ -106,6 +129,12 @@ export const AuthModal: React.FC = () => {
     setIsApproving(false);
     setTwoFactorOrigin('code');
     setTwoFactorHint(null);
+    setIsEditingApi(false);
+    setApiError(null);
+    setApiHash('');
+    setShowApiHash(false);
+    setJustSavedApi(false);
+    setIsGuideOpen(false);
     qrStartInFlightRef.current = false;
   }, []);
 
@@ -158,7 +187,48 @@ export const AuthModal: React.FC = () => {
   }, [addToast, clearQrTimer, refreshAuth, resetForm, setAuthModalOpen]);
 
   useEffect(() => {
-    if (!isAuthModalOpen || authStatus?.authenticated || loginMethod !== 'qr' || step === '2fa' || qrExpired || qrError) {
+    if (!isAuthModalOpen || authStatus?.authenticated) return;
+    let cancelled = false;
+
+    // check saved api credentials before starting qr/phone login so unconfigured installs land on step 1
+    const checkApiCredentials = async () => {
+      setApiCheckState('checking');
+      setApiError(null);
+      try {
+        const settings = await api.getSettings();
+        if (cancelled) return;
+        const rawId = (settings.TG_API_ID ?? '').trim();
+        const rawHash = (settings.TG_API_HASH ?? '').trim();
+        const hasValidId = /^\d+$/.test(rawId) && Number(rawId) > 0;
+        const hasValidHash = rawHash.length > 0;
+        setApiId(hasValidId ? rawId : '');
+        setApiHashMasked(hasValidHash ? rawHash : '');
+        setApiCheckState(hasValidId && hasValidHash ? 'configured' : 'missing');
+      } catch {
+        // fail open on settings lookup error so auth issues don't trap users on a blank gate
+        if (!cancelled) {
+          setApiCheckState('configured');
+        }
+      }
+    };
+
+    void checkApiCredentials();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthModalOpen, authStatus?.authenticated]);
+
+  useEffect(() => {
+    if (
+      !isAuthModalOpen ||
+      authStatus?.authenticated ||
+      apiCheckState !== 'configured' ||
+      isEditingApi ||
+      loginMethod !== 'qr' ||
+      step === '2fa' ||
+      qrExpired ||
+      qrError
+    ) {
       clearQrTimer();
       return;
     }
@@ -224,6 +294,8 @@ export const AuthModal: React.FC = () => {
   }, [
     isAuthModalOpen,
     authStatus?.authenticated,
+    apiCheckState,
+    isEditingApi,
     loginMethod,
     step,
     qrExpired,
@@ -237,6 +309,72 @@ export const AuthModal: React.FC = () => {
     resetForm,
     setAuthModalOpen,
   ]);
+
+  const handleSaveApiCredentials = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (apiSaving) return;
+
+    const cleanId = apiId.trim();
+    const cleanHash = apiHash.trim();
+
+    if (!cleanId || !/^\d+$/.test(cleanId) || Number(cleanId) <= 0) {
+      setApiError('API ID must be a positive number (digits only).');
+      return;
+    }
+
+    const keepingExistingHash = !cleanHash && isEditingApi && Boolean(apiHashMasked);
+    if (!keepingExistingHash) {
+      if (!/^[a-fA-F0-9]{32}$/.test(cleanHash)) {
+        setApiError('API Hash must be a 32-character hexadecimal string.');
+        return;
+      }
+    }
+
+    setApiSaving(true);
+    setApiError(null);
+
+    try {
+      const payload: Record<string, string> = { TG_API_ID: cleanId };
+      if (!keepingExistingHash) {
+        payload.TG_API_HASH = cleanHash;
+      }
+      await api.updateSettings(payload);
+
+      if (!keepingExistingHash) {
+        const masked = `${cleanHash.slice(0, 2)}••••••${cleanHash.slice(-2)}`;
+        setApiHashMasked(masked);
+      }
+      setApiHash('');
+      setShowApiHash(false);
+      setApiCheckState('configured');
+      setIsEditingApi(false);
+      setJustSavedApi(true);
+      setQrError(null);
+      setQrExpired(false);
+      setQrImage(null);
+      setError(null);
+      addToast({
+        type: 'success',
+        title: 'API Credentials Saved',
+        message: 'Now connect your Telegram account to finish setup.',
+      });
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to save API credentials.';
+      setApiError(msg);
+      addToast({ type: 'error', title: 'Save Failed', message: msg });
+    } finally {
+      setApiSaving(false);
+    }
+  };
+
+  const handleOpenEditApi = async () => {
+    clearQrTimer();
+    await api.cancelQrLogin().catch(() => {});
+    setApiError(null);
+    setApiHash('');
+    setShowApiHash(false);
+    setIsEditingApi(true);
+  };
 
   const handleSendCode = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -383,6 +521,7 @@ export const AuthModal: React.FC = () => {
   };
 
   return (
+    <>
     <Dialog
       open={isAuthModalOpen}
       onOpenChange={(open) => {
@@ -400,16 +539,24 @@ export const AuthModal: React.FC = () => {
         <DialogHeader>
           <div className="flex items-center gap-2 mb-1">
             <div className="p-2 rounded-lg bg-primary/10 text-primary">
-              <ShieldCheck className="w-5 h-5" />
+              {isApiStepActive ? <KeyRound className="w-5 h-5" /> : <ShieldCheck className="w-5 h-5" />}
             </div>
             <DialogTitle className="text-lg font-semibold">
-              {authStatus?.authenticated ? 'Telegram Account' : 'Connect Telegram MTProto'}
+              {authStatus?.authenticated
+                ? 'Telegram Account'
+                : isApiStepActive
+                  ? isEditingApi
+                    ? 'Edit Telegram API Credentials'
+                    : 'Set Up Telegram API Credentials'
+                  : 'Connect Telegram MTProto'}
             </DialogTitle>
           </div>
           <DialogDescription className="text-xs text-muted-foreground">
             {authStatus?.authenticated
               ? 'Your active MTProto session has direct access to cloud storage, channels, and video streaming.'
-              : 'Sign in to access your channels, upload up to 4GB files, and stream high-speed video.'}
+              : isApiStepActive
+                ? 'Enter your personal Telegram API ID and API Hash from my.telegram.org before signing in.'
+                : 'Sign in to access your channels, upload up to 4GB files, and stream high-speed video.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -497,8 +644,137 @@ export const AuthModal: React.FC = () => {
               </div>
             )}
           </div>
+        ) : apiCheckState === 'checking' && !isEditingApi ? (
+          <div className="py-10 flex flex-col items-center justify-center gap-2.5 text-muted-foreground">
+            <Loader2 className="w-6 h-6 animate-spin text-primary" />
+            <span className="text-xs">Checking Telegram API configuration...</span>
+          </div>
+        ) : isApiStepActive ? (
+          <form onSubmit={handleSaveApiCredentials} className="py-2 space-y-4">
+            <div className="flex items-center justify-between text-[11px] text-muted-foreground bg-accent/30 border border-border rounded-lg px-3 py-2">
+              <span className="font-medium text-foreground">Step 1 of 2 · API Credentials</span>
+              <span>Next: Connect Telegram</span>
+            </div>
+
+            {apiError && (
+              <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-xs text-destructive">
+                {apiError}
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label htmlFor="onboarding-api-id" className="text-xs font-medium text-foreground">
+                API ID
+              </label>
+              <Input
+                id="onboarding-api-id"
+                type="text"
+                inputMode="numeric"
+                placeholder="12345678"
+                value={apiId}
+                onChange={(e) => {
+                  setApiId(e.target.value.replace(/\D/g, ''));
+                  setApiError(null);
+                }}
+                className="h-10 font-mono"
+                disabled={apiSaving}
+                autoFocus
+                required
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Numeric App api_id from my.telegram.org (digits only).
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="onboarding-api-hash" className="text-xs font-medium text-foreground">
+                API Hash
+              </label>
+              <div className="relative">
+                <Input
+                  id="onboarding-api-hash"
+                  type={showApiHash ? 'text' : 'password'}
+                  placeholder={
+                    isEditingApi && apiHashMasked
+                      ? `Saved (${apiHashMasked}) — leave blank to keep`
+                      : '32-character hex string'
+                  }
+                  value={apiHash}
+                  onChange={(e) => {
+                    setApiHash(e.target.value.trim());
+                    setApiError(null);
+                  }}
+                  className="h-10 pr-10 font-mono"
+                  disabled={apiSaving}
+                  required={!(isEditingApi && Boolean(apiHashMasked))}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowApiHash((prev) => !prev)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer p-1"
+                  aria-label={showApiHash ? 'Hide API Hash' : 'Show API Hash'}
+                  tabIndex={-1}
+                >
+                  {showApiHash ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                {isEditingApi && apiHashMasked
+                  ? 'Leave blank to keep your existing API Hash, or paste a new 32-character hex string.'
+                  : '32-character App api_hash. Stored locally only and never shared.'}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between pt-0.5">
+              <button
+                type="button"
+                onClick={() => setIsGuideOpen(true)}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline cursor-pointer"
+              >
+                <HelpCircle className="w-3.5 h-3.5" />
+                How to get API ID &amp; API Hash?
+              </button>
+            </div>
+
+            <div className="flex gap-2 pt-1">
+              {isEditingApi && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="flex-1 h-10 cursor-pointer"
+                  disabled={apiSaving}
+                  onClick={() => {
+                    setIsEditingApi(false);
+                    setApiError(null);
+                    setApiHash('');
+                    setShowApiHash(false);
+                  }}
+                >
+                  Cancel
+                </Button>
+              )}
+              <Button
+                type="submit"
+                className={`${isEditingApi ? 'flex-1' : 'w-full'} h-10 cursor-pointer gap-1.5`}
+                disabled={apiSaving}
+              >
+                {apiSaving && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>
+                  {apiSaving ? 'Saving...' : isEditingApi ? 'Save & Continue' : 'Save & Continue to Login'}
+                </span>
+              </Button>
+            </div>
+          </form>
         ) : (
           <div className="py-2 space-y-4">
+            {justSavedApi && (
+              <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-[11px] text-emerald-500 flex items-start gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span className="leading-relaxed">
+                  API credentials saved. If Telegram login fails to start right away, restart TPot.G once to load them.
+                </span>
+              </div>
+            )}
             {step !== '2fa' && (
               <div className="grid grid-cols-2 gap-1.5 p-1 bg-accent/40 rounded-xl border border-border">
                 <button
@@ -764,9 +1040,25 @@ export const AuthModal: React.FC = () => {
                 </div>
               </form>
             )}
+
+            <div className="pt-2 border-t border-border/60 flex items-center justify-between">
+              <span className="text-[11px] text-muted-foreground">
+                {apiId ? `API ID: ${apiId}` : 'API credentials configured'}
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleOpenEditApi()}
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-primary transition-colors cursor-pointer"
+              >
+                <Settings2 className="w-3 h-3" />
+                Edit API Credentials
+              </button>
+            </div>
           </div>
         )}
       </DialogContent>
     </Dialog>
+    <ApiCredentialsGuideModal open={isGuideOpen} onOpenChange={setIsGuideOpen} />
+    </>
   );
 };

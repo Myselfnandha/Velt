@@ -314,6 +314,8 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/android-v') || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'release')
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -327,8 +329,14 @@ jobs:
           set -euo pipefail
           test -s "release-artifacts/TPot.G-${VER}-android-phone-universal.apk"
           test -s "release-artifacts/TPot.G-${VER}-android-tv-universal.apk"
-          (cd release-artifacts && sha256sum TPot.G-*-android-*.apk > SHA256SUMS.txt)
-          cat release-artifacts/SHA256SUMS.txt
+          (cd release-artifacts && sha256sum TPot.G-*-android-*.apk > SHA256SUMS-android.txt)
+          cat release-artifacts/SHA256SUMS-android.txt
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            release-artifacts/TPot.G-*-android-*.apk
+            release-artifacts/SHA256SUMS-android.txt
       - name: Create or Update GitHub Release
         env:
           GH_REPO: ${{ github.repository }}
@@ -356,5 +364,5 @@ jobs:
           gh release upload "${TAG}" \
             "release-artifacts/TPot.G-${VER}-android-phone-universal.apk" \
             "release-artifacts/TPot.G-${VER}-android-tv-universal.apk" \
-            "release-artifacts/SHA256SUMS.txt" \
+            "release-artifacts/SHA256SUMS-android.txt" \
             --clobber
