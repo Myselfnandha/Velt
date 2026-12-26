@@ -19,9 +19,9 @@ from app.auth_v3.session_service import Principal
 
 logger = logging.getLogger("turbo_pool")
 
-MAX_ACCOUNTS_PER_USER = 3  # Hard ceiling: 1 primary + max 2 secondary
-DEFAULT_CHUNK_SIZE = 512 * 1024  # 512 KB per MTProto chunk
-EWMA_ALPHA = 0.3  # Smoothing factor for EWMA latency tracking
+MAX_ACCOUNTS_PER_USER = 3
+DEFAULT_CHUNK_SIZE = 512 * 1024
+EWMA_ALPHA = 0.3
 
 
 class TurboMode(str, Enum):
@@ -35,7 +35,7 @@ class TurboMode(str, Enum):
 class AccountWorker:
     account_id: uuid.UUID
     telegram_user_id: int
-    role: str  # "primary" or "secondary"
+    role: str
     client: TelegramClient
     is_eligible: bool = False
     file_location: Optional[TypeInputFileLocation] = None
@@ -54,7 +54,6 @@ class AccountWorker:
 
     def record_chunk_metric(self, bytes_count: int, duration_s: float):
         latency_ms = duration_s * 1000.0
-        # Update EWMA latency
         self.ewma_latency_ms = (EWMA_ALPHA * latency_ms) + ((1.0 - EWMA_ALPHA) * self.ewma_latency_ms)
         if duration_s > 0:
             mb_s = (bytes_count / (1024.0 * 1024.0)) / duration_s
@@ -65,7 +64,6 @@ class AccountWorker:
     def record_error(self, err: Exception):
         self.consecutive_errors += 1
         self.last_error_reason = str(err)
-        # Penalize EWMA latency on error
         self.ewma_latency_ms = max(self.ewma_latency_ms * 1.5, 500.0)
         if isinstance(err, errors.FloodWaitError):
             wait_secs = getattr(err, "seconds", 30)
@@ -106,7 +104,8 @@ class _GlobalTurboRateCap:
         if self.max_mbs <= 0 or num_bytes <= 0:
             return
         rate_bps = self.max_mbs * 1024 * 1024
-        cap_bytes = rate_bps  # 1-second burst cap
+        cap_bytes = rate_bps
+        # cap the global download rate across accounts so concurrent streams don't trigger floodwaits
         while True:
             async with self._lock:
                 now = time.monotonic()
@@ -151,16 +150,13 @@ class UserTurboPool:
             tg_repo = TelegramAccountRepository(db)
             accounts = await tg_repo.list_user_accounts(self.user_id)
 
-        # Enforce max 3 accounts (accept both 'linked' and 'active' states)
         active_accs = [a for a in accounts if a.status in ("linked", "active")][:MAX_ACCOUNTS_PER_USER]
         async with self._lock:
-            # Remove workers no longer present or unlinked
             active_ids = {a.id for a in active_accs}
             for aid in list(self.workers.keys()):
                 if aid not in active_ids:
                     self.workers.pop(aid, None)
 
-            # Add or update workers with deterministic slot indices
             ordered_accs = sorted(active_accs, key=lambda a: (0 if a.role == "primary" else 1, str(a.id)))
             for slot_idx, acc in enumerate(ordered_accs, start=1):
                 if acc.id not in self.workers:
@@ -225,7 +221,6 @@ class UserTurboPool:
                 continue
 
             try:
-                # Resolve message on worker's own Telegram connection
                 clean_cid: Union[str, int] = chat_id
                 try:
                     clean_cid = int(chat_id)
@@ -234,7 +229,6 @@ class UserTurboPool:
 
                 msg = await worker.client.get_messages(clean_cid, ids=int(message_id))
                 if not msg or not msg.media:
-                    # Try alternative channel format (-100 prefix)
                     if isinstance(clean_cid, int) and clean_cid > 0:
                         alt_cid = int(f"-100{clean_cid}")
                         msg = await worker.client.get_messages(alt_cid, ids=int(message_id))
@@ -270,13 +264,11 @@ class UserTurboPool:
                 worker.record_error(e)
                 worker.is_eligible = False
 
-        # In OFF mode, retain only the primary worker
         if self.mode == TurboMode.OFF:
             eligible_workers = [w for w in eligible_workers if w.role == "primary"]
             if not eligible_workers and all_workers:
                 eligible_workers = [all_workers[0]]
 
-        # Auto-forward to any ineligible turbo accounts so all accounts can boost the download
         if self.mode != TurboMode.OFF and eligible_workers and len(eligible_workers) < len(self.workers):
             source_worker = eligible_workers[0]
             ineligible = [
@@ -333,7 +325,6 @@ class UserTurboPool:
         """
         available = [w for w in candidates if not w.is_cooling_down]
         if not available:
-            # Fallback to candidates with lowest cooldown
             return min(candidates, key=lambda w: w.floodwait_until)
 
         if self.mode == TurboMode.OFF:
@@ -341,15 +332,11 @@ class UserTurboPool:
             return primary if primary else available[0]
 
         if self.mode == TurboMode.BALANCED:
-            # Prefer worker with fewest active in-flight requests (load balancing)
             return min(available, key=lambda w: w.active_in_flight)
 
         if self.mode == TurboMode.ADAPTIVE:
-            # Weighted selection: composite score = latency * (1 + active_in_flight)
-            # Lower score is better
             return min(available, key=lambda w: w.ewma_latency_ms * (1 + (w.active_in_flight * 0.5)))
 
-        # MAXIMUM mode: pick worker with lowest in-flight
         return min(available, key=lambda w: w.active_in_flight)
 
     async def fetch_chunk(
@@ -377,7 +364,6 @@ class UserTurboPool:
             while remaining > 0:
                 aligned_offset = (cursor // 4096) * 4096
                 lead = cursor - aligned_offset
-                # Telegram requires offset % 4096 == 0, limit % 4096 == 0, and a request cannot cross a 1MB boundary
                 block_room = 1048576 - (aligned_offset % 1048576)
                 raw_need = min(block_room, lead + remaining)
                 aligned_limit = min(block_room, ((raw_need + 4095) // 4096) * 4096)
@@ -403,7 +389,6 @@ class UserTurboPool:
                         worker.record_error(e)
                         raise
                     except errors.FileReferenceExpiredError:
-                        # Mark ineligible so caller can re-evaluate
                         worker.is_eligible = False
                         raise
                     except Exception as e:
@@ -418,7 +403,6 @@ class UserTurboPool:
                 cursor += len(piece)
                 remaining -= len(piece)
                 if len(raw_bytes) < aligned_limit:
-                    # EOF reached on Telegram file
                     break
             return bytes(out[:limit])
         finally:
@@ -443,17 +427,15 @@ class UserTurboPool:
         total_bytes = end_byte - start_byte + 1
         num_chunks = (total_bytes + chunk_size - 1) // chunk_size
 
-        # Determine pipeline window based on mode
         if self.mode == TurboMode.OFF:
             window_size = 1
         elif self.mode == TurboMode.BALANCED:
             window_size = min(len(eligible) * 2, 4)
         elif self.mode == TurboMode.ADAPTIVE:
             window_size = min(len(eligible) * 3, 6)
-        else:  # MAXIMUM
+        else:
             window_size = min(len(eligible) * 4, 8)
 
-        # In-flight task queue
         in_flight: Dict[int, asyncio.Task] = {}
         next_chunk_to_schedule = 0
         next_chunk_to_yield = 0
@@ -470,7 +452,6 @@ class UserTurboPool:
                 logger.warning(
                     f"Chunk {chunk_idx} failed on worker {selected_worker.account_id}: {e}. Retrying with fallback worker."
                 )
-                # Fallback to primary worker
                 primary_worker = next((w for w in eligible if w.role == "primary"), None)
                 if primary_worker and primary_worker != selected_worker:
                     data = await self.fetch_chunk(primary_worker, chunk_offset, chunk_limit)
@@ -479,14 +460,12 @@ class UserTurboPool:
 
         try:
             while next_chunk_to_yield < num_chunks:
-                # Fill in-flight window
                 while len(in_flight) < window_size and next_chunk_to_schedule < num_chunks:
                     idx = next_chunk_to_schedule
                     task = asyncio.create_task(_download_task(idx))
                     in_flight[idx] = task
                     next_chunk_to_schedule += 1
 
-                # Wait for next chunk in strict sequence
                 if next_chunk_to_yield in in_flight:
                     target_task = in_flight[next_chunk_to_yield]
                     c_idx, c_data = await target_task
@@ -498,10 +477,11 @@ class UserTurboPool:
                     await asyncio.sleep(0.01)
 
         finally:
-            # Cancel any remaining in-flight tasks on early client disconnect / seek
-            for t in in_flight.values():
-                if not t.done():
-                    t.cancel()
+            pending = [t for t in in_flight.values() if not t.done()]
+            for t in pending:
+                t.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
 
 
 class TurboPoolManager:
@@ -535,7 +515,6 @@ class TurboPoolManager:
                 existing.last_accessed_at = time.time()
                 return existing
 
-        # Offload sync SQLite settings read outside the lock
         saved_mode = None
         try:
             from app.services.app_settings_store import get_setting

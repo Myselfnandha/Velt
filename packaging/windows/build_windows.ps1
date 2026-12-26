@@ -99,11 +99,11 @@ if ($IsccPath) {
   $SetupIconLine = if (Test-Path $IconPath) { "SetupIconFile=$IconPath" } else { "" }
   @"
 [Setup]
-AppName=Velt
+AppName=TPot.G
 AppVersion=$Version
-AppPublisher=Velt Contributors
+AppPublisher=TPot.G Contributors
 DefaultDirName={autopf}\tpot.g
-DefaultGroupName=Velt
+DefaultGroupName=TPot.G
 OutputDir=$OutDir
 OutputBaseFilename=TPot.G-$Version-windows-$Arch-setup
 Compression=lzma2
@@ -115,11 +115,11 @@ $SetupIconLine
 Source: "$BundleDir\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Velt"; Filename: "{app}\tpot.g.exe"
-Name: "{autodesktop}\Velt"; Filename: "{app}\tpot.g.exe"
+Name: "{group}\TPot.G"; Filename: "{app}\tpot.g.exe"
+Name: "{autodesktop}\TPot.G"; Filename: "{app}\tpot.g.exe"
 
 [Run]
-Filename: "{app}\tpot.g.exe"; Description: "Launch Velt"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\tpot.g.exe"; Description: "Launch TPot.G"; Flags: nowait postinstall skipifsilent
 "@ | Set-Content -Encoding UTF8 $IssPath
   & $IsccPath $IssPath
   if ($LASTEXITCODE -ne 0) {

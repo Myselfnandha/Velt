@@ -8,6 +8,7 @@ import type {
   ChatItem,
   ChatMessagesResponse,
   ChatReconcileResponse,
+  ForumTopicItem,
   HydrateMessagesResponse,
   CinemaVideo,
   ContinueWatchingItem,
@@ -15,10 +16,16 @@ import type {
   LibraryResponse,
   LibraryShowsResponse,
   LibraryStatus,
+  ReleaseItem,
+  ReleaseMediaType,
+  ReleasesResponse,
+  ReleaseWatchlistCreatePayload,
+  ReleaseWindow,
   SnifferFeedItem,
   SystemNetworkInfo,
   TelemetryStats,
   UploadHistoryItem,
+  WatchlistItem,
 } from '@/types';
 
 export class ApiRequestError extends Error {
@@ -75,6 +82,7 @@ class ApiService {
   private accountResetListeners = new Set<(reason: string) => void>();
 
   constructor() {
+    // drop old plaintext tokens left in storage by earlier builds
     this.scrubLegacyInsecureTokens();
   }
 
@@ -204,7 +212,6 @@ class ApiService {
           errorMsg = errorData.message;
         }
       } catch {
-        // Fallback to HTTP status
       }
       throw new ApiRequestError(errorMsg, {
         status: res.status,
@@ -218,7 +225,6 @@ class ApiService {
     return res.json() as Promise<T>;
   }
 
-  // Device Auth endpoints
   async getDeviceAuthStatus(): Promise<DeviceAuthStatus> {
     return this.request<DeviceAuthStatus>('/api/auth/device/status');
   }
@@ -264,7 +270,6 @@ class ApiService {
     });
   }
 
-  // Auth endpoints
   async getAuthStatus(): Promise<AuthStatus> {
     return this.request<AuthStatus>('/api/auth/status');
   }
@@ -310,7 +315,6 @@ class ApiService {
     return this.request('/api/auth/logout', { method: 'POST' });
   }
 
-  // Secondary Account (Multi-Account Turbo 2x Speed) endpoints
   async startSecondaryQrLogin(): Promise<QrStartResponse> {
     return this.request<QrStartResponse>('/api/auth/secondary/qr/start', { method: 'POST' });
   }
@@ -367,7 +371,6 @@ class ApiService {
     });
   }
 
-  // Multi-Account Turbo Add-Another-Account workflow endpoints
   async getTurboAccounts(): Promise<{ accounts: import('@/types').TurboLinkedAccount[]; turbo_accounts: import('@/types').TurboLinkedAccount[]; max_accounts: number }> {
     return this.request('/api/auth/turbo/accounts');
   }
@@ -420,9 +423,17 @@ class ApiService {
     return this.request(`/api/auth/turbo/accounts/${slot}/logout`, { method: 'POST' });
   }
 
-  // Chats endpoints
   async getChats(forceRefresh = false): Promise<ChatItem[]> {
     return this.request<ChatItem[]>(`/api/chats${forceRefresh ? '?force_refresh=true' : ''}`);
+  }
+
+  async getChatTopics(chatId: string | number): Promise<ForumTopicItem[]> {
+    const res = await this.request<ForumTopicItem[] | { topics?: ForumTopicItem[] }>(
+      `/api/chats/${encodeURIComponent(chatId)}/topics`
+    );
+    if (Array.isArray(res)) return res;
+    if (res && Array.isArray(res.topics)) return res.topics;
+    return [];
   }
 
   async getChatMessages(
@@ -437,7 +448,8 @@ class ApiService {
       direction?: 'backward' | 'forward';
       fetchAll?: boolean;
       reconcileRecent?: number;
-    }
+    },
+    topicId?: number | null
   ): Promise<ChatMessagesResponse> {
     const params = new URLSearchParams({
       limit: String(limit),
@@ -451,6 +463,9 @@ class ApiService {
     if (syncOptions?.fetchAll) params.set('fetch_all', 'true');
     if (syncOptions?.reconcileRecent && syncOptions.reconcileRecent > 0) {
       params.set('reconcile_recent', String(syncOptions.reconcileRecent));
+    }
+    if (typeof topicId === 'number' && topicId > 0) {
+      params.set('topic_id', String(topicId));
     }
     return this.request<ChatMessagesResponse>(
       `/api/chats/${encodeURIComponent(chatId)}/messages?${params.toString()}`
@@ -698,7 +713,6 @@ class ApiService {
     return this.request(`/api/chats/${encodeURIComponent(chatId)}/leave`, { method: 'POST' });
   }
 
-  // Upload endpoints
   async uploadFileDirect(formData: FormData): Promise<any> {
     return this.request('/api/upload', {
       method: 'POST',
@@ -751,13 +765,15 @@ class ApiService {
       last_chunk_index?: number;
       last_byte_offset?: number;
     },
-    keepalive: boolean = false
+    keepalive: boolean = false,
+    opts?: { signal?: AbortSignal }
   ): Promise<any> {
     return this.request('/api/media/playback_progress', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       keepalive,
+      signal: opts?.signal,
     });
   }
 
@@ -821,7 +837,6 @@ class ApiService {
     });
   }
 
-  // History endpoints
   async getHistory(): Promise<UploadHistoryItem[]> {
     return this.request<UploadHistoryItem[]>('/api/history');
   }
@@ -830,7 +845,6 @@ class ApiService {
     return this.request<{ deleted: number }>('/api/history/clear', { method: 'DELETE' });
   }
 
-  // Sniffer endpoints
   async getSnifferStatus(): Promise<{
     active: boolean;
     active_channels: string[];
@@ -899,7 +913,6 @@ class ApiService {
     });
   }
 
-  // Cinema endpoints
   private normalizeCinemaVideos(rawVideos: any[], useLibraryThumb = false): CinemaVideo[] {
     return (rawVideos || []).map((v) => {
       const sizeVal = Number(v.size ?? v.file_size ?? 0);
@@ -1090,7 +1103,6 @@ class ApiService {
     });
   }
 
-  // System & Telemetry endpoints
   async getSystemStats(): Promise<TelemetryStats> {
     return this.request<TelemetryStats>('/api/system/stats');
   }
@@ -1102,19 +1114,16 @@ class ApiService {
   async checkAppUpdate(
     force = false,
     includeMinor?: boolean,
-    includeBeta?: boolean,
   ): Promise<AppUpdateCheckResponse> {
     const params = new URLSearchParams({ force: force ? 'true' : 'false' });
     if (typeof includeMinor === 'boolean') params.set('include_minor', String(includeMinor));
-    if (typeof includeBeta === 'boolean') params.set('include_beta', String(includeBeta));
     return this.request<AppUpdateCheckResponse>(`/api/system/update/check?${params.toString()}`);
   }
 
   async setUpdatePreferences(prefs: {
     include_minor?: boolean;
-    include_beta?: boolean;
-  }): Promise<{ include_minor: boolean; include_beta: boolean }> {
-    return this.request<{ include_minor: boolean; include_beta: boolean }>(
+  }): Promise<{ include_minor: boolean }> {
+    return this.request<{ include_minor: boolean }>(
       '/api/system/update/preferences',
       {
         method: 'POST',
@@ -1123,9 +1132,17 @@ class ApiService {
     );
   }
 
-  async installAppUpdate(): Promise<AppUpdateInstallResponse> {
+  async installAppUpdate(options?: {
+    include_minor?: boolean;
+  }): Promise<AppUpdateInstallResponse> {
     return this.request<AppUpdateInstallResponse>('/api/system/update/install', {
       method: 'POST',
+      ...(options
+        ? {
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(options),
+          }
+        : {}),
     });
   }
 
@@ -1138,8 +1155,6 @@ class ApiService {
   async getPlaybackDiagnostics(): Promise<PlaybackDiagnosticsResponse> {
     return this.request<PlaybackDiagnosticsResponse>('/api/system/playback-diagnostics');
   }
-
-  // v3.0 media grant API
 
   async v3IssueGrant(
     chatId: string | number,
@@ -1180,12 +1195,9 @@ class ApiService {
         return chosen;
       }
     } catch {
-      // Fallback to base relative/origin path when grant/info endpoint unavailable
     }
     return `${origin}${basePath}`;
   }
-
-  // Upcoming series watcher & quality picker
 
   async getSeriesTrackerState(limit = 80): Promise<import('@/types').SeriesTrackerState> {
     return this.request<import('@/types').SeriesTrackerState>(`/api/series-tracker/state?limit=${limit}`);
@@ -1290,6 +1302,106 @@ class ApiService {
     return this.request(`/api/series-tracker/detections/clear-watched${q}`, {
       method: 'POST',
     });
+  }
+
+  async getDiscoveryBots(): Promise<{
+    success: boolean;
+    bots: import('@/types').DiscoveryBotDialog[];
+    configured_bot_ids: string[];
+  }> {
+    return this.request('/api/series-tracker/discovery/bots');
+  }
+
+  async getDiscoveryConfig(): Promise<import('@/types').DiscoveryConfig> {
+    return this.request('/api/series-tracker/discovery/config');
+  }
+
+  async updateDiscoveryConfig(payload: {
+    bot_ids?: string[];
+    stale_days?: number;
+    public_only?: boolean;
+  }): Promise<import('@/types').DiscoveryConfig> {
+    return this.request('/api/series-tracker/discovery/config', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async runShowDiscovery(payload: {
+    rule_id?: string;
+    undiscovered_only?: boolean;
+  }): Promise<{ success: boolean; results: import('@/types').DiscoveryRuleStatus[] }> {
+    return this.request('/api/series-tracker/discovery/run', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async getShowDiscoveryStatus(
+    ruleId: string,
+    limit = 20
+  ): Promise<import('@/types').DiscoveryRuleStatus> {
+    return this.request(
+      `/api/series-tracker/discovery/${encodeURIComponent(ruleId)}?limit=${limit}`
+    );
+  }
+
+  async getReleases(
+    params: {
+      window?: ReleaseWindow;
+      type?: 'all' | 'movie' | 'series';
+      lang?: string;
+      region?: string;
+      not_on_ott?: boolean;
+      page?: number;
+    } = {}
+  ): Promise<ReleasesResponse> {
+    const search = new URLSearchParams();
+    search.set('window', params.window ?? 'this_week');
+    search.set('type', params.type ?? 'all');
+    search.set('lang', params.lang ?? 'all');
+    search.set('region', params.region ?? 'IN');
+    search.set('not_on_ott', String(Boolean(params.not_on_ott)));
+    search.set('page', String(params.page ?? 1));
+    return this.request<ReleasesResponse>(`/api/releases?${search.toString()}`);
+  }
+
+  async getReleaseDetail(
+    mediaType: ReleaseMediaType,
+    tmdbId: number,
+    region = 'IN'
+  ): Promise<ReleaseItem> {
+    return this.request<ReleaseItem>(
+      `/api/releases/${encodeURIComponent(mediaType)}/${encodeURIComponent(String(tmdbId))}?region=${encodeURIComponent(region)}`
+    );
+  }
+
+  async getReleaseWatchlist(): Promise<{ items: WatchlistItem[] }> {
+    return this.request<{ items: WatchlistItem[] }>('/api/releases/watchlist');
+  }
+
+  async addReleaseWatchlist(
+    payload: ReleaseWatchlistCreatePayload
+  ): Promise<{ item: WatchlistItem }> {
+    return this.request<{ item: WatchlistItem }>('/api/releases/watchlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async removeReleaseWatchlist(itemId: number): Promise<{ ok: boolean }> {
+    return this.request<{ ok: boolean }>(
+      `/api/releases/watchlist/${encodeURIComponent(String(itemId))}`,
+      { method: 'DELETE' }
+    );
+  }
+
+  async refreshReleaseWatchlist(): Promise<{ checked: number; newly_available: WatchlistItem[] }> {
+    return this.request<{ checked: number; newly_available: WatchlistItem[] }>(
+      '/api/releases/watchlist/refresh',
+      { method: 'POST' }
+    );
   }
 }
 

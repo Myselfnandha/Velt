@@ -18,6 +18,7 @@ function jsonResponse(body, status = 200) {
 }
 
 function clampString(value, maxLen = 256) {
+  // normalize empty or non-string fields to null so d1 rows stay predictable
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   if (!trimmed) return null;
@@ -38,6 +39,7 @@ export default {
 
     if (request.method === "POST" && url.pathname === "/v1/events") {
       const contentLength = Number(request.headers.get("Content-Length") || "0");
+      // check content-length early, then re-check actual text length in case the header lied
       if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
         return jsonResponse({ ok: false, error: "Payload too large" }, 413);
       }
@@ -85,6 +87,7 @@ export default {
           : null;
 
       let metaJson = null;
+      // drop oversized meta blobs instead of rejecting the whole telemetry event
       if (
         payload.meta &&
         typeof payload.meta === "object" &&

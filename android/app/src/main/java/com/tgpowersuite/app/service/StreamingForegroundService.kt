@@ -84,7 +84,7 @@ class StreamingForegroundService : Service() {
             return START_NOT_STICKY
         }
 
-        // Always enter foreground synchronously to satisfy Android O+ startForeground contract.
+        // android o+ crashes if we don't enter foreground right away
         promoteToForeground(buildStatusNotification(), incomingAction = action)
 
         when (action) {
@@ -209,7 +209,6 @@ class StreamingForegroundService : Service() {
                     body = "Saved to Downloads/TGPowerSuite",
                 )
             } catch (_: CancellationException) {
-                // Cancellation already persisted by MediaDownloadManager.
             } catch (t: Throwable) {
                 postResultNotification(
                     title = getString(R.string.notif_download_failed, filename),

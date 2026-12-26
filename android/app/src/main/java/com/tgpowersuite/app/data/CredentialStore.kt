@@ -75,10 +75,52 @@ class CredentialStore(context: Context) {
             }.apply()
         }
 
+    var tvPlayerEngine: String
+        get() = normalizeTvPlayerEngine(prefs.getString(KEY_TV_PLAYER_ENGINE, TV_ENGINE_LIBMPV))
+        set(value) {
+            prefs.edit().putString(KEY_TV_PLAYER_ENGINE, normalizeTvPlayerEngine(value)).apply()
+        }
+
+    var tvDecoderMode: String
+        get() = normalizeTvDecoderMode(prefs.getString(KEY_TV_DECODER_MODE, TV_DECODER_HW_PLUS))
+        set(value) {
+            prefs.edit().putString(KEY_TV_DECODER_MODE, normalizeTvDecoderMode(value)).apply()
+        }
+
+    var tvSubtitleSizeSp: Int
+        get() = prefs.getInt(KEY_TV_SUBTITLE_SIZE_SP, DEFAULT_TV_SUBTITLE_SIZE_SP).coerceIn(14, 48)
+        set(value) {
+            prefs.edit().putInt(KEY_TV_SUBTITLE_SIZE_SP, value.coerceIn(14, 48)).apply()
+        }
+
     var suiteTheme: String
         get() = normalizeThemeKey(prefs.getString(KEY_SUITE_THEME, DEFAULT_SUITE_THEME))
         set(value) {
             prefs.edit().putString(KEY_SUITE_THEME, normalizeThemeKey(value)).apply()
+        }
+
+    var autoUpdateEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_UPDATE_ENABLED, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_AUTO_UPDATE_ENABLED, value).apply()
+        }
+
+    var minorUpdatesEnabled: Boolean
+        get() = prefs.getBoolean(KEY_MINOR_UPDATES_ENABLED, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_MINOR_UPDATES_ENABLED, value).apply()
+        }
+
+    var telemetryEnabled: Boolean
+        get() = prefs.getBoolean(KEY_TELEMETRY_ENABLED, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_TELEMETRY_ENABLED, value).apply()
+        }
+
+    var gridSortOrder: String
+        get() = normalizeGridSortOrder(prefs.getString(KEY_GRID_SORT_ORDER, DEFAULT_GRID_SORT_ORDER))
+        set(value) {
+            prefs.edit().putString(KEY_GRID_SORT_ORDER, normalizeGridSortOrder(value)).apply()
         }
 
     var backendLanUrl: String
@@ -203,8 +245,7 @@ class CredentialStore(context: Context) {
         return try {
             createEncryptedPrefs()
         } catch (_: GeneralSecurityException) {
-            // Reset corrupted encrypted store after device keystore invalidation and purge
-            // orphaned slot_*.json session files that can no longer be decrypted with a new key.
+            // keystore got wiped or invalidated, so clear unusable session files too
             appContext.deleteSharedPreferences(PREFS_FILE)
             cleanupOrphanedSessionFiles()
             createEncryptedPrefs()
@@ -240,12 +281,26 @@ class CredentialStore(context: Context) {
         const val SESSION_KEY_BYTES = 32
         const val SESSION_KEY_HEX_LEN = SESSION_KEY_BYTES * 2
 
+        const val THEME_ONYX_DARK = "onyx_dark"
+        const val THEME_MIDNIGHT_EMERALD = "midnight_emerald"
         const val THEME_CYBER_EMERALD = "cyber_emerald"
         const val THEME_CRIMSON_NEON = "crimson_neon"
         const val THEME_MIDNIGHT_OBSIDIAN = "midnight_obsidian"
         const val THEME_PURE_AMOLED = "pure_amoled"
         const val THEME_CLEAN_DAYLIGHT = "clean_daylight"
-        const val DEFAULT_SUITE_THEME = THEME_CLEAN_DAYLIGHT
+        const val DEFAULT_SUITE_THEME = THEME_MIDNIGHT_EMERALD
+
+        const val DEFAULT_GRID_SORT_ORDER = "NEWEST"
+
+        const val TV_ENGINE_LIBMPV = "libmpv"
+        const val TV_ENGINE_EXOPLAYER = "exoplayer"
+        const val TV_ENGINE_EXTERNAL = "external"
+
+        const val TV_DECODER_HW_PLUS = "HW+"
+        const val TV_DECODER_HW = "HW"
+        const val TV_DECODER_SW = "SW"
+
+        const val DEFAULT_TV_SUBTITLE_SIZE_SP = 24
 
         private const val PREFS_FILE = "tg_power_suite_secure_prefs"
         private const val KEY_API_ID = "tg_api_id"
@@ -255,7 +310,14 @@ class CredentialStore(context: Context) {
         private const val KEY_SNIFFER_ENABLED = "sniffer_polling_enabled"
         private const val KEY_SNIFFER_INTERVAL_MINS = "sniffer_interval_mins"
         private const val KEY_PREFERRED_PLAYER = "preferred_player_package"
+        private const val KEY_TV_PLAYER_ENGINE = "tv_player_engine"
+        private const val KEY_TV_DECODER_MODE = "tv_decoder_mode"
+        private const val KEY_TV_SUBTITLE_SIZE_SP = "tv_subtitle_size_sp"
         private const val KEY_SUITE_THEME = "suite_theme"
+        private const val KEY_AUTO_UPDATE_ENABLED = "auto_update_enabled"
+        private const val KEY_MINOR_UPDATES_ENABLED = "minor_updates_enabled"
+        private const val KEY_TELEMETRY_ENABLED = "telemetry_enabled"
+        private const val KEY_GRID_SORT_ORDER = "grid_sort_order"
         private const val KEY_BACKEND_LAN_URL = "backend_lan_url"
         private const val KEY_BACKEND_AUTH_TOKEN = "backend_auth_token"
         private const val KEY_ACCOUNT_PREFIX = "account_meta_"
@@ -285,12 +347,29 @@ class CredentialStore(context: Context) {
         }
 
         fun normalizeThemeKey(raw: String?): String = when (raw?.trim()?.lowercase()) {
-            THEME_CYBER_EMERALD -> THEME_CYBER_EMERALD
-            THEME_CRIMSON_NEON -> THEME_CRIMSON_NEON
-            THEME_MIDNIGHT_OBSIDIAN -> THEME_MIDNIGHT_OBSIDIAN
-            THEME_PURE_AMOLED -> THEME_PURE_AMOLED
-            THEME_CLEAN_DAYLIGHT -> THEME_CLEAN_DAYLIGHT
+            THEME_MIDNIGHT_EMERALD, THEME_CYBER_EMERALD, "teal_library" -> THEME_MIDNIGHT_EMERALD
+            THEME_ONYX_DARK, THEME_CRIMSON_NEON, THEME_MIDNIGHT_OBSIDIAN,
+            THEME_PURE_AMOLED, THEME_CLEAN_DAYLIGHT, "pure_black", "dark", "light" -> THEME_ONYX_DARK
             else -> DEFAULT_SUITE_THEME
+        }
+
+        fun normalizeGridSortOrder(raw: String?): String = when (raw?.trim()?.uppercase()) {
+            "NEWEST", "OLDEST", "LARGEST", "SMALLEST", "NAME" -> raw.trim().uppercase()
+            else -> DEFAULT_GRID_SORT_ORDER
+        }
+
+        fun normalizeTvPlayerEngine(raw: String?): String = when (raw?.trim()?.lowercase()) {
+            TV_ENGINE_LIBMPV -> TV_ENGINE_LIBMPV
+            TV_ENGINE_EXOPLAYER -> TV_ENGINE_EXOPLAYER
+            TV_ENGINE_EXTERNAL -> TV_ENGINE_EXTERNAL
+            else -> TV_ENGINE_LIBMPV
+        }
+
+        fun normalizeTvDecoderMode(raw: String?): String = when (raw?.trim()?.uppercase()) {
+            TV_DECODER_HW_PLUS -> TV_DECODER_HW_PLUS
+            TV_DECODER_HW -> TV_DECODER_HW
+            TV_DECODER_SW -> TV_DECODER_SW
+            else -> TV_DECODER_HW_PLUS
         }
 
         fun normalizeLanUrl(raw: String?): String {
@@ -303,6 +382,21 @@ class CredentialStore(context: Context) {
             } else {
                 "http://$trimmed"
             }
+        }
+
+        /**
+         * Returns true when a configured LAN sync URL uses cleartext `http://`.
+         * Under release `network_security_config` (`cleartextTrafficPermitted="false"`),
+         * non-loopback `http://` URLs are blocked; callers should warn the user to use HTTPS.
+         */
+        fun isCleartextLanUrl(raw: String?): Boolean {
+            val normalized = normalizeLanUrl(raw)
+            if (normalized.isEmpty()) return false
+            val parsed = runCatching { java.net.URI(normalized) }.getOrNull() ?: return false
+            val scheme = parsed.scheme?.lowercase(java.util.Locale.ROOT) ?: return false
+            if (scheme != "http") return false
+            val host = parsed.host?.lowercase(java.util.Locale.ROOT) ?: return false
+            return host != "127.0.0.1" && host != "localhost"
         }
     }
 }

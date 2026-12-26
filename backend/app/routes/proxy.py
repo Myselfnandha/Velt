@@ -9,20 +9,17 @@ Decomposed into modular sub-routers:
 
 from fastapi import APIRouter
 
-# Import sub-routers
 from app.routes.proxy_streaming import router as streaming_router
 from app.routes.proxy_vlc import router as vlc_router
 from app.routes.proxy_thumbnails import router as thumbnails_router
 from app.routes.proxy_subtitles import router as subtitles_router
 
-# Initialize primary proxy router and mount sub-routers
 router = APIRouter(tags=["proxy"])
 router.include_router(streaming_router)
 router.include_router(vlc_router)
 router.include_router(thumbnails_router)
 router.include_router(subtitles_router)
 
-# Re-export public symbols from proxy_streaming for backward compatibility
 from app.routes.proxy_streaming import (
     StreamIteratorHandle,
     parse_http_range,
@@ -50,7 +47,6 @@ from app.routes.proxy_streaming import (
     _STREAM_PROBE_CACHE,
 )
 
-# Re-export public symbols from proxy_thumbnails
 from app.routes.proxy_thumbnails import (
     DEFAULT_VIDEO_PLACEHOLDER_SVG,
     _THUMB_CACHE_DIR,
@@ -61,7 +57,6 @@ from app.routes.proxy_thumbnails import (
     get_media_preview_frame,
 )
 
-# Re-export public symbols from proxy_subtitles
 from app.routes.proxy_subtitles import (
     get_stream_subtitles,
     get_subtitle_status,
@@ -70,7 +65,6 @@ from app.routes.proxy_subtitles import (
     _SUBTITLE_CACHE,
 )
 
-# Re-export public symbols from proxy_vlc
 from app.routes.proxy_vlc import (
     VlcPlayPayload,
     PlaybackProgressPayload,
@@ -84,7 +78,6 @@ from app.routes.proxy_vlc import (
     update_playback_progress_api,
 )
 
-# Re-export services and helpers previously accessible from proxy.py
 from app.services.cinema_catalog import cinema_catalog, get_streamable_message
 from app.services.rate_governor import rate_governor
 from app.services.stream_cache import stream_cache_service, BLOCK_SIZE

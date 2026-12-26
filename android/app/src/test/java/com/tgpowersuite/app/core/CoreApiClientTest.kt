@@ -203,4 +203,21 @@ class CoreApiClientTest {
         assertEquals(1700001234L, item.dateEpochSecs)
         assertEquals(1, item.sourceCount)
     }
+
+    @Test
+    fun buildChatPhotoPathIncludesVersionAndRefreshParamsWhenSet() {
+        assertEquals("/v1/chat_photo/-100123", CoreApiClient.buildChatPhotoPath(-100123L))
+        assertEquals(
+            "/v1/chat_photo/-100123?v=998877",
+            CoreApiClient.buildChatPhotoPath(-100123L, photoId = "998877"),
+        )
+        assertEquals(
+            "/v1/chat_photo/-100123?refresh=true",
+            CoreApiClient.buildChatPhotoPath(-100123L, photoId = "   ", refresh = true),
+        )
+        assertEquals(
+            "/v1/chat_photo/-100123?v=abc+1&refresh=true",
+            CoreApiClient.buildChatPhotoPath(-100123L, photoId = "abc 1", refresh = true),
+        )
+    }
 }

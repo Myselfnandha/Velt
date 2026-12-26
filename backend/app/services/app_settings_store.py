@@ -35,6 +35,7 @@ def _connect(db_path: Optional[Path] = None) -> sqlite3.Connection:
     conn = sqlite3.connect(str(path), timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout=10000;")
+    # double-checked lock so WAL setup runs once per db file without contending on every query
     if path_key not in _INITIALIZED_DBS:
         with _INIT_LOCK:
             if path_key not in _INITIALIZED_DBS:

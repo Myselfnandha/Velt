@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/tv_splash_bg" />
+    <item
+        android:width="108dp"
+        android:height="108dp"
+        android:drawable="@drawable/splash_tpot_icon"
+        android:gravity="center" />
+</layer-list>

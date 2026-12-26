@@ -19,7 +19,7 @@ use grammers_session::Session;
 use grammers_tl_types as tl;
 use percent_encoding::{utf8_percent_encode, AsciiSet, CONTROLS};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::Arc;
@@ -34,6 +34,7 @@ use crate::session::{
     PendingLogin, MAX_SLOTS,
 };
 use crate::stream::{extract_stream_meta_from_message, MediaStreamMeta, StreamEngine};
+use crate::telemetry::{TelemetryMetrics, TelemetryStore};
 use crate::upload::{random_hex_id, UploadEngine};
 
 const FILENAME_ENCODE_SET: &AsciiSet = &CONTROLS
@@ -54,6 +55,16 @@ const FILENAME_ENCODE_SET: &AsciiSet = &CONTROLS
     .add(b'^')
     .add(b'`');
 
+const EPHEMERAL_STREAM_TOKEN_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+const MAX_EPHEMERAL_STREAM_TOKENS: usize = 256;
+
+#[derive(Clone, Debug)]
+pub struct EphemeralStreamToken {
+    pub chat_id: i64,
+    pub message_id: i32,
+    pub expires_at: std::time::Instant,
+}
+
 #[derive(Clone)]
 pub struct ApiConfig {
     pub api_id: i32,
@@ -64,14 +75,75 @@ pub struct AppState {
     pub files_dir: PathBuf,
     pub auth_token: String,
     pub stream_token: String,
+    pub ephemeral_stream_tokens: std::sync::Mutex<HashMap<String, EphemeralStreamToken>>,
     pub bound_port: AtomicU16,
     pub api_config: RwLock<Option<ApiConfig>>,
     pub pool: Arc<MultiAccountPool>,
     pub pacer: Arc<AntiBanPacer>,
     pub ram_cache: Arc<RamRingCache>,
     pub disk_cache: Arc<DiskLruCache>,
+    pub telemetry: Arc<TelemetryStore>,
     pub stream_engine: Arc<StreamEngine>,
     pub upload_engine: Arc<UploadEngine>,
+}
+
+impl AppState {
+    /// Mints a short-lived, single-stream query token (`?st=<token>`) scoped strictly
+    /// to `(chat_id, message_id)` so external/native players that ignore custom headers
+    /// can stream without receiving the master `X-Core-Token` or process-wide `stream_token`.
+    pub fn mint_ephemeral_stream_token(
+        &self,
+        chat_id: i64,
+        message_id: i32,
+    ) -> Result<String, String> {
+        let token = random_hex_id(16)?;
+        let now = std::time::Instant::now();
+        let mut map = self
+            .ephemeral_stream_tokens
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        map.retain(|_, entry| entry.expires_at > now);
+        if map.len() >= MAX_EPHEMERAL_STREAM_TOKENS {
+            if let Some(oldest_key) = map
+                .iter()
+                .min_by_key(|(_, entry)| entry.expires_at)
+                .map(|(k, _)| k.clone())
+            {
+                map.remove(&oldest_key);
+            }
+        }
+        map.insert(
+            token.clone(),
+            EphemeralStreamToken {
+                chat_id,
+                message_id,
+                expires_at: now + EPHEMERAL_STREAM_TOKEN_TTL,
+            },
+        );
+        Ok(token)
+    }
+
+    pub fn validate_ephemeral_stream_token(
+        &self,
+        provided: &str,
+        chat_id: i64,
+        message_id: i32,
+    ) -> bool {
+        if provided.is_empty() {
+            return false;
+        }
+        let now = std::time::Instant::now();
+        let mut map = self
+            .ephemeral_stream_tokens
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        map.retain(|_, entry| entry.expires_at > now);
+        map.iter().any(|(stored, entry)| {
+            entry.chat_id == chat_id
+                && entry.message_id == message_id
+                && constant_time_token_match(stored, provided)
+        })
+    }
 }
 
 pub type ApiError = (StatusCode, Json<serde_json::Value>);
@@ -125,6 +197,7 @@ pub fn build_app_state(
         zeroize_bytes(&mut session_key);
         return Err(format!("create sessions dir: {e}"));
     }
+    crate::session::cleanup_stale_session_tmp_files(&files_dir);
 
     let ram_cache = Arc::new(RamRingCache::new(crate::cache::DEFAULT_RAM_CACHE_BYTES));
     let disk_cache = match DiskLruCache::new(&cache_dir, cache_max_mb) {
@@ -135,25 +208,36 @@ pub fn build_app_state(
         }
     };
     let pacer = Arc::new(AntiBanPacer::new(16.0, 48.0, 24.0));
-    let stream_engine = Arc::new(StreamEngine::new(
+    let telemetry = Arc::new(TelemetryStore::new());
+    let stream_engine = Arc::new(StreamEngine::new_with_telemetry(
         Arc::clone(&ram_cache),
         Arc::clone(&disk_cache),
         Arc::clone(&pacer),
+        Arc::clone(&telemetry),
     ));
     let upload_engine = Arc::new(UploadEngine::new(Arc::clone(&pacer), 8));
+    let stream_token = match random_hex_id(24) {
+        Ok(tok) => tok,
+        Err(e) => {
+            zeroize_bytes(&mut session_key);
+            return Err(e);
+        }
+    };
     let pool = Arc::new(MultiAccountPool::new(session_key));
     zeroize_bytes(&mut session_key);
 
     Ok(Arc::new(AppState {
         files_dir,
         auth_token,
-        stream_token: random_hex_id(24),
+        stream_token,
+        ephemeral_stream_tokens: std::sync::Mutex::new(HashMap::new()),
         bound_port: AtomicU16::new(0),
         api_config: RwLock::new(None),
         pool,
         pacer,
         ram_cache,
         disk_cache,
+        telemetry,
         stream_engine,
         upload_engine,
     }))
@@ -162,6 +246,7 @@ pub fn build_app_state(
 pub fn build_router(state: Arc<AppState>) -> Router {
     let v1 = Router::new()
         .route("/health", get(health_handler))
+        .route("/telemetry", get(telemetry_handler))
         .route("/config/api", post(config_api_handler))
         .route("/accounts", get(accounts_handler))
         .route("/accounts/restore", post(restore_account_handler))
@@ -172,6 +257,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/auth/qr/poll", post(qr_poll_handler))
         .route("/auth/logout", post(logout_handler))
         .route("/dialogs", get(dialogs_handler))
+        .route("/dialogs/{chatId}/topics", get(forum_topics_handler))
         .route("/chats/{chatId}/messages", get(messages_handler))
         .route("/chats/{chatId}/send", post(send_message_handler))
         .route("/thumb/{chatId}/{messageId}", get(thumb_handler))
@@ -221,6 +307,41 @@ async fn health_handler(State(state): State<Arc<AppState>>) -> Json<HealthRespon
         disk_cache_max_mb: state.disk_cache.max_mb(),
         throughput_mbs: state.pacer.get_throughput_mbs(),
         api_configured,
+    })
+}
+
+#[derive(Serialize)]
+struct TelemetryResponse {
+    status: &'static str,
+    port: u16,
+    active_accounts: usize,
+    runners_alive: usize,
+    total_runners: usize,
+    ram_cache_bytes: u64,
+    disk_cache_bytes: u64,
+    disk_cache_max_mb: u64,
+    throughput_mbs: f64,
+    api_configured: bool,
+    #[serde(flatten)]
+    metrics: TelemetryMetrics,
+}
+
+async fn telemetry_handler(State(state): State<Arc<AppState>>) -> Json<TelemetryResponse> {
+    let active_accounts = state.pool.active_account_count().await;
+    let (runners_alive, total_runners) = state.pool.runner_health_counts().await;
+    let api_configured = state.api_config.read().await.is_some();
+    Json(TelemetryResponse {
+        status: "ok",
+        port: state.bound_port.load(Ordering::Relaxed),
+        active_accounts,
+        runners_alive,
+        total_runners,
+        ram_cache_bytes: state.ram_cache.current_bytes(),
+        disk_cache_bytes: state.disk_cache.current_bytes(),
+        disk_cache_max_mb: state.disk_cache.max_mb(),
+        throughput_mbs: state.pacer.get_throughput_mbs(),
+        api_configured,
+        metrics: state.telemetry.snapshot(),
     })
 }
 
@@ -471,7 +592,11 @@ async fn send_code_handler(
         }
     };
 
-    let token_id = random_hex_id(16);
+    let token_id = random_hex_id(16).map_err(|e| {
+        client.disconnect();
+        join.abort();
+        api_err(StatusCode::INTERNAL_SERVER_ERROR, "CSPRNG_ERROR", e)
+    })?;
     state
         .pool
         .insert_pending_login(
@@ -518,7 +643,7 @@ async fn finalize_login_slot(
         .await
         .map_err(|e| api_err(StatusCode::BAD_GATEWAY, "PROFILE_ERROR", e))?;
 
-    // Disconnect single-lane auth pool cleanly and spawn full multi-lane Turbo pool
+    // tear down single-lane auth pool before spinning up the multi-lane turbo pool
     pending.abort();
 
     let entry = state
@@ -1003,7 +1128,11 @@ async fn qr_start_handler(
     )
     .await;
 
-    let login_token_id = random_hex_id(16);
+    let login_token_id = random_hex_id(16).map_err(|e| {
+        client.disconnect();
+        join.abort();
+        api_err(StatusCode::INTERNAL_SERVER_ERROR, "CSPRNG_ERROR", e)
+    })?;
     let pending = PendingLogin {
         slot,
         session,
@@ -1122,7 +1251,11 @@ struct DialogDto {
     username: Option<String>,
     kind: &'static str,
     unread_count: i32,
+    is_forum: bool,
 }
+
+const MTPROTO_RPC_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+const MTPROTO_STREAM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 
 async fn dialogs_handler(
     State(state): State<Arc<AppState>>,
@@ -1152,10 +1285,17 @@ async fn dialogs_handler(
         client.iter_dialogs().limit(limit)
     };
     let mut dialogs = Vec::new();
+    let dialogs_deadline = tokio::time::Instant::now() + MTPROTO_STREAM_TIMEOUT;
 
-    while let Some(dialog) = iter
-        .next()
+    while let Some(dialog) = tokio::time::timeout_at(dialogs_deadline, iter.next())
         .await
+        .map_err(|_| {
+            api_err(
+                StatusCode::GATEWAY_TIMEOUT,
+                "DIALOGS_TIMEOUT",
+                "Timed out fetching dialogs",
+            )
+        })?
         .map_err(|e| api_err(StatusCode::BAD_GATEWAY, "DIALOGS_FAILED", e.to_string()))?
     {
         let Some(chat_id) = dialog.peer_id().bot_api_dialog_id() else {
@@ -1199,6 +1339,11 @@ async fn dialogs_handler(
             tl::enums::Dialog::Dialog(d) => d.unread_count,
             _ => 0,
         };
+        let is_forum = match peer {
+            Peer::Group(g) => matches!(&g.raw, tl::enums::Chat::Channel(c) if c.forum),
+            Peer::Channel(c) => c.raw.forum,
+            _ => false,
+        };
 
         if let Some(ref needle) = filter_q {
             let title_match = title.to_lowercase().contains(needle);
@@ -1217,6 +1362,7 @@ async fn dialogs_handler(
             username,
             kind,
             unread_count,
+            is_forum,
         });
         if dialogs.len() >= limit {
             break;
@@ -1263,11 +1409,112 @@ async fn resolve_peer_ref(
 }
 
 #[derive(Deserialize)]
+struct ForumTopicsQuery {
+    limit: Option<i32>,
+}
+
+#[derive(Serialize)]
+struct ForumTopicDto {
+    id: i32,
+    title: String,
+    icon_color: Option<i32>,
+    icon_emoji_id: Option<i64>,
+    unread_count: i32,
+    last_date: i64,
+    closed: bool,
+    pinned: bool,
+}
+
+async fn forum_topics_handler(
+    State(state): State<Arc<AppState>>,
+    AxumPath(chat_id): AxumPath<i64>,
+    Query(q): Query<ForumTopicsQuery>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let (slot0, peer_ref) = resolve_peer_ref(&state, chat_id).await?;
+    let limit = q.limit.unwrap_or(100).clamp(1, 100);
+    let req = tl::functions::messages::GetForumTopics {
+        peer: peer_ref.into(),
+        q: None,
+        offset_date: 0,
+        offset_id: 0,
+        offset_topic: 0,
+        limit,
+    };
+    let res = tokio::time::timeout(MTPROTO_RPC_TIMEOUT, slot0.express_client.invoke(&req))
+        .await
+        .map_err(|_| {
+            api_err(
+                StatusCode::GATEWAY_TIMEOUT,
+                "TOPICS_TIMEOUT",
+                "Timed out fetching forum topics",
+            )
+        })?
+        .map_err(|e| match &e {
+            grammers_mtsender::InvocationError::Rpc(rpc) if rpc.is("CHANNEL_FORUM_MISSING") => {
+                api_err(StatusCode::BAD_REQUEST, "NOT_A_FORUM", e.to_string())
+            }
+            grammers_mtsender::InvocationError::Rpc(rpc)
+                if rpc.is("CHAT_ID_INVALID")
+                    || rpc.is("CHANNEL_INVALID")
+                    || rpc.is("PEER_ID_INVALID") =>
+            {
+                api_err(StatusCode::BAD_REQUEST, "INVALID_PEER", e.to_string())
+            }
+            _ => api_err(StatusCode::BAD_GATEWAY, "TOPICS_FAILED", e.to_string()),
+        })?;
+
+    let tl::enums::messages::ForumTopics::Topics(ft) = res;
+    let mut msg_dates: HashMap<i32, i64> = HashMap::new();
+    for m in ft.messages {
+        match m {
+            tl::enums::Message::Message(msg) => {
+                msg_dates.insert(msg.id, msg.date as i64);
+            }
+            tl::enums::Message::Service(msg) => {
+                msg_dates.insert(msg.id, msg.date as i64);
+            }
+            tl::enums::Message::Empty(_) => {}
+        }
+    }
+
+    let mut seen_topic_ids: HashSet<i32> = HashSet::new();
+    let topics: Vec<ForumTopicDto> = ft
+        .topics
+        .into_iter()
+        .filter_map(|t| match t {
+            tl::enums::ForumTopic::Topic(topic) => {
+                if !seen_topic_ids.insert(topic.id) {
+                    return None;
+                }
+                let last_date = msg_dates
+                    .get(&topic.top_message)
+                    .copied()
+                    .unwrap_or(topic.date as i64);
+                Some(ForumTopicDto {
+                    id: topic.id,
+                    title: topic.title,
+                    icon_color: Some(topic.icon_color),
+                    icon_emoji_id: topic.icon_emoji_id,
+                    unread_count: topic.unread_count,
+                    last_date,
+                    closed: topic.closed,
+                    pinned: topic.pinned,
+                })
+            }
+            tl::enums::ForumTopic::Deleted(_) => None,
+        })
+        .collect();
+
+    Ok(Json(serde_json::json!({ "topics": topics })))
+}
+
+#[derive(Deserialize)]
 struct MessagesQuery {
     limit: Option<usize>,
     offset_id: Option<i32>,
     filter: Option<String>,
     q: Option<String>,
+    topic_id: Option<i32>,
 }
 
 #[derive(Serialize)]
@@ -1513,6 +1760,304 @@ fn serialize_message(chat_id: i64, msg: &grammers_client::message::Message) -> M
     }
 }
 
+fn unpack_raw_messages(
+    res: tl::enums::messages::Messages,
+) -> (
+    Vec<tl::enums::Message>,
+    Vec<tl::enums::User>,
+    Vec<tl::enums::Chat>,
+) {
+    match res {
+        tl::enums::messages::Messages::Messages(m) => (m.messages, m.users, m.chats),
+        tl::enums::messages::Messages::Slice(m) => (m.messages, m.users, m.chats),
+        tl::enums::messages::Messages::ChannelMessages(m) => (m.messages, m.users, m.chats),
+        tl::enums::messages::Messages::NotModified(_) => (Vec::new(), Vec::new(), Vec::new()),
+    }
+}
+
+fn build_name_maps(
+    users: Vec<tl::enums::User>,
+    chats: Vec<tl::enums::Chat>,
+) -> (HashMap<i64, String>, HashMap<i64, String>) {
+    let mut user_names = HashMap::new();
+    for u in users {
+        if let tl::enums::User::User(user) = u {
+            let full = match (&user.first_name, &user.last_name) {
+                (Some(f), Some(l)) if !l.trim().is_empty() => format!("{} {}", f.trim(), l.trim()),
+                (Some(f), _) => f.trim().to_string(),
+                (None, Some(l)) => l.trim().to_string(),
+                (None, None) => String::new(),
+            };
+            let name = if full.is_empty() {
+                user.username.unwrap_or_else(|| "User".to_string())
+            } else {
+                full
+            };
+            user_names.insert(user.id, name);
+        }
+    }
+    let mut chat_names = HashMap::new();
+    for c in chats {
+        match c {
+            tl::enums::Chat::Chat(ch) => {
+                chat_names.insert(ch.id, ch.title);
+            }
+            tl::enums::Chat::Channel(ch) => {
+                chat_names.insert(ch.id, ch.title);
+            }
+            tl::enums::Chat::Forbidden(ch) => {
+                chat_names.insert(ch.id, ch.title);
+            }
+            tl::enums::Chat::ChannelForbidden(ch) => {
+                chat_names.insert(ch.id, ch.title);
+            }
+            tl::enums::Chat::Empty(_) => {}
+            _ => {}
+        }
+    }
+    (user_names, chat_names)
+}
+
+fn extract_raw_links(
+    text: &str,
+    entities: Option<&[tl::enums::MessageEntity]>,
+    media: Option<&tl::enums::MessageMedia>,
+) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut links = Vec::new();
+    if let Some(ents) = entities {
+        for ent in ents {
+            match ent {
+                tl::enums::MessageEntity::Url(u) => {
+                    if let Some(s) = utf16_slice(text, u.offset, u.length) {
+                        let trimmed = s.trim().to_string();
+                        if !trimmed.is_empty() && seen.insert(trimmed.clone()) {
+                            links.push(trimmed);
+                        }
+                    }
+                }
+                tl::enums::MessageEntity::TextUrl(u) => {
+                    let trimmed = u.url.trim().to_string();
+                    if !trimmed.is_empty() && seen.insert(trimmed.clone()) {
+                        links.push(trimmed);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    if let Some(tl::enums::MessageMedia::WebPage(wp)) = media {
+        if let tl::enums::WebPage::Page(page) = &wp.webpage {
+            let trimmed = page.url.trim().to_string();
+            if !trimmed.is_empty() && seen.insert(trimmed.clone()) {
+                links.push(trimmed);
+            }
+        }
+    }
+    links
+}
+
+fn serialize_raw_media(media: &tl::enums::MessageMedia) -> Option<MediaDto> {
+    match media {
+        tl::enums::MessageMedia::Document(doc) => {
+            let tl::enums::Document::Document(d) = doc.document.as_ref()? else {
+                return None;
+            };
+            let mut filename: Option<String> = None;
+            let mut duration_secs: Option<f64> = None;
+            let mut width: Option<i32> = None;
+            let mut height: Option<i32> = None;
+            let mut is_sticker = false;
+            let mut is_voice = doc.voice;
+            for attr in &d.attributes {
+                match attr {
+                    tl::enums::DocumentAttribute::Filename(a) => {
+                        filename = Some(a.file_name.clone());
+                    }
+                    tl::enums::DocumentAttribute::Video(a) => {
+                        duration_secs = Some(a.duration);
+                        width = Some(a.w);
+                        height = Some(a.h);
+                    }
+                    tl::enums::DocumentAttribute::Audio(a) => {
+                        duration_secs = Some(a.duration as f64);
+                        if a.voice {
+                            is_voice = true;
+                        }
+                    }
+                    tl::enums::DocumentAttribute::ImageSize(a) => {
+                        if width.is_none() {
+                            width = Some(a.w);
+                            height = Some(a.h);
+                        }
+                    }
+                    tl::enums::DocumentAttribute::Sticker(_) => {
+                        is_sticker = true;
+                    }
+                    _ => {}
+                }
+            }
+            let mime = if d.mime_type.is_empty() {
+                if is_sticker {
+                    "image/webp".to_string()
+                } else {
+                    "application/octet-stream".to_string()
+                }
+            } else {
+                d.mime_type.clone()
+            };
+            let kind = if is_sticker {
+                "sticker"
+            } else if doc.video
+                || mime.starts_with("video/")
+                || filename.as_deref().map(is_video_filename).unwrap_or(false)
+            {
+                "video"
+            } else if is_voice {
+                "voice"
+            } else if mime.starts_with("audio/") {
+                "audio"
+            } else {
+                "document"
+            };
+            let has_thumb = d.thumbs.as_ref().map(|t| !t.is_empty()).unwrap_or(false);
+            Some(MediaDto {
+                kind,
+                filename,
+                mime_type: mime,
+                size_bytes: d.size.max(0) as u64,
+                duration_secs,
+                width,
+                height,
+                dc_id: d.dc_id,
+                doc_id: d.id,
+                access_hash: d.access_hash,
+                file_ref_b64: BASE64_STD.encode(&d.file_reference),
+                has_thumb,
+            })
+        }
+        tl::enums::MessageMedia::Photo(photo) => {
+            let tl::enums::Photo::Photo(p) = photo.photo.as_ref()? else {
+                return None;
+            };
+            let mut width = None;
+            let mut height = None;
+            let mut max_size = 0u64;
+            for t in &p.sizes {
+                let (sz, w, h) = match t {
+                    tl::enums::PhotoSize::Size(s) => (s.size.max(0) as u64, Some(s.w), Some(s.h)),
+                    tl::enums::PhotoSize::PhotoCachedSize(c) => {
+                        (c.bytes.len() as u64, Some(c.w), Some(c.h))
+                    }
+                    tl::enums::PhotoSize::Progressive(pr) => {
+                        let m = pr.sizes.iter().copied().max().unwrap_or(0).max(0) as u64;
+                        (m, Some(pr.w), Some(pr.h))
+                    }
+                    _ => (0, None, None),
+                };
+                if sz >= max_size {
+                    max_size = sz;
+                    if w.is_some() {
+                        width = w;
+                        height = h;
+                    }
+                }
+            }
+            Some(MediaDto {
+                kind: "photo",
+                filename: Some(format!("photo_{}.jpg", p.id)),
+                mime_type: "image/jpeg".to_string(),
+                size_bytes: max_size,
+                duration_secs: None,
+                width,
+                height,
+                dc_id: p.dc_id,
+                doc_id: p.id,
+                access_hash: p.access_hash,
+                file_ref_b64: BASE64_STD.encode(&p.file_reference),
+                has_thumb: !p.sizes.is_empty(),
+            })
+        }
+        _ => None,
+    }
+}
+
+fn serialize_raw_message(
+    chat_id: i64,
+    msg: &tl::enums::Message,
+    user_names: &HashMap<i64, String>,
+    chat_names: &HashMap<i64, String>,
+) -> Option<MessageDto> {
+    let tl::enums::Message::Message(m) = msg else {
+        return None;
+    };
+    let sender_name = match &m.from_id {
+        Some(tl::enums::Peer::User(u)) => user_names.get(&u.user_id).cloned(),
+        Some(tl::enums::Peer::Chat(c)) => chat_names.get(&c.chat_id).cloned(),
+        Some(tl::enums::Peer::Channel(c)) => chat_names.get(&c.channel_id).cloned(),
+        None => None,
+    }
+    .or_else(|| m.post_author.clone())
+    .or_else(|| match &m.peer_id {
+        tl::enums::Peer::User(u) => user_names.get(&u.user_id).cloned(),
+        tl::enums::Peer::Chat(c) => chat_names.get(&c.chat_id).cloned(),
+        tl::enums::Peer::Channel(c) => chat_names.get(&c.channel_id).cloned(),
+    })
+    .unwrap_or_default();
+
+    Some(MessageDto {
+        message_id: m.id,
+        chat_id,
+        date: m.date as i64,
+        sender_name,
+        text: m.message.clone(),
+        links: extract_raw_links(&m.message, m.entities.as_deref(), m.media.as_ref()),
+        media: m.media.as_ref().and_then(serialize_raw_media),
+    })
+}
+
+async fn fetch_topic_search(
+    client: &Client,
+    peer_ref: PeerRef,
+    topic_id: i32,
+    query_str: &str,
+    filter: tl::enums::MessagesFilter,
+    offset_id: i32,
+    limit: usize,
+) -> Result<
+    (
+        Vec<tl::enums::Message>,
+        HashMap<i64, String>,
+        HashMap<i64, String>,
+    ),
+    ApiError,
+> {
+    let req = tl::functions::messages::Search {
+        peer: peer_ref.into(),
+        q: query_str.to_string(),
+        from_id: None,
+        saved_peer_id: None,
+        saved_reaction: None,
+        top_msg_id: Some(topic_id),
+        filter,
+        min_date: 0,
+        max_date: 0,
+        offset_id,
+        add_offset: 0,
+        limit: limit as i32,
+        max_id: 0,
+        min_id: 0,
+        hash: 0,
+    };
+    let res = client
+        .invoke(&req)
+        .await
+        .map_err(|e| api_err(StatusCode::BAD_GATEWAY, "MESSAGES_FAILED", e.to_string()))?;
+    let (messages, users, chats) = unpack_raw_messages(res);
+    let (user_names, chat_names) = build_name_maps(users, chats);
+    Ok((messages, user_names, chat_names))
+}
+
 async fn messages_handler(
     State(state): State<Arc<AppState>>,
     AxumPath(chat_id): AxumPath<i64>,
@@ -1529,9 +2074,138 @@ async fn messages_handler(
         .trim()
         .to_ascii_lowercase();
     let query_str = q.q.as_deref().unwrap_or("").trim().to_string();
+    let topic_id = q.topic_id.filter(|&id| id > 0);
 
     let mut collected: Vec<MessageDto> = Vec::new();
     let mut seen_ids: HashSet<i32> = HashSet::new();
+
+    if let Some(tid) = topic_id {
+        if filter_str == "video" {
+            let (v_msgs, v_users, v_chats) = fetch_topic_search(
+                &client,
+                peer_ref,
+                tid,
+                &query_str,
+                tl::enums::MessagesFilter::InputMessagesFilterVideo,
+                offset_id,
+                limit,
+            )
+            .await?;
+            for m in &v_msgs {
+                if let Some(dto) = serialize_raw_message(chat_id, m, &v_users, &v_chats) {
+                    if dto.media.is_some() && seen_ids.insert(dto.message_id) {
+                        collected.push(dto);
+                    }
+                }
+            }
+            let (d_msgs, d_users, d_chats) = fetch_topic_search(
+                &client,
+                peer_ref,
+                tid,
+                &query_str,
+                tl::enums::MessagesFilter::InputMessagesFilterDocument,
+                offset_id,
+                limit,
+            )
+            .await?;
+            for m in &d_msgs {
+                if let Some(dto) = serialize_raw_message(chat_id, m, &d_users, &d_chats) {
+                    if dto
+                        .media
+                        .as_ref()
+                        .map(|md| md.kind == "video")
+                        .unwrap_or(false)
+                        && seen_ids.insert(dto.message_id)
+                    {
+                        collected.push(dto);
+                    }
+                }
+            }
+            collected.sort_by_key(|b| std::cmp::Reverse(b.message_id));
+            collected.truncate(limit);
+        } else if filter_str == "media" {
+            let (m_msgs, m_users, m_chats) = fetch_topic_search(
+                &client,
+                peer_ref,
+                tid,
+                &query_str,
+                tl::enums::MessagesFilter::InputMessagesFilterPhotoVideo,
+                offset_id,
+                limit,
+            )
+            .await?;
+            for m in &m_msgs {
+                if let Some(dto) = serialize_raw_message(chat_id, m, &m_users, &m_chats) {
+                    if dto.media.is_some() && seen_ids.insert(dto.message_id) {
+                        collected.push(dto);
+                    }
+                }
+            }
+            let (d_msgs, d_users, d_chats) = fetch_topic_search(
+                &client,
+                peer_ref,
+                tid,
+                &query_str,
+                tl::enums::MessagesFilter::InputMessagesFilterDocument,
+                offset_id,
+                limit,
+            )
+            .await?;
+            for m in &d_msgs {
+                if let Some(dto) = serialize_raw_message(chat_id, m, &d_users, &d_chats) {
+                    if dto.media.is_some() && seen_ids.insert(dto.message_id) {
+                        collected.push(dto);
+                    }
+                }
+            }
+            collected.sort_by_key(|b| std::cmp::Reverse(b.message_id));
+            collected.truncate(limit);
+        } else if !query_str.is_empty() || tid == 1 {
+            let (s_msgs, s_users, s_chats) = fetch_topic_search(
+                &client,
+                peer_ref,
+                tid,
+                &query_str,
+                tl::enums::MessagesFilter::InputMessagesFilterEmpty,
+                offset_id,
+                limit,
+            )
+            .await?;
+            for m in &s_msgs {
+                if let Some(dto) = serialize_raw_message(chat_id, m, &s_users, &s_chats) {
+                    if seen_ids.insert(dto.message_id) {
+                        collected.push(dto);
+                    }
+                }
+            }
+        } else {
+            let req = tl::functions::messages::GetReplies {
+                peer: peer_ref.into(),
+                msg_id: tid,
+                offset_id,
+                offset_date: 0,
+                add_offset: 0,
+                limit: limit as i32,
+                max_id: 0,
+                min_id: 0,
+                hash: 0,
+            };
+            let res = client
+                .invoke(&req)
+                .await
+                .map_err(|e| api_err(StatusCode::BAD_GATEWAY, "MESSAGES_FAILED", e.to_string()))?;
+            let (r_msgs, r_users, r_chats) = unpack_raw_messages(res);
+            let (user_names, chat_names) = build_name_maps(r_users, r_chats);
+            for m in &r_msgs {
+                if let Some(dto) = serialize_raw_message(chat_id, m, &user_names, &chat_names) {
+                    if seen_ids.insert(dto.message_id) {
+                        collected.push(dto);
+                    }
+                }
+            }
+        }
+        return Ok(Json(serde_json::json!({ "messages": collected })));
+    }
 
     if filter_str == "video" {
         let mut v_iter = client
@@ -1683,11 +2357,19 @@ async fn send_message_handler(
     if let Some(reply_id) = req.reply_to {
         input = input.reply_to(Some(reply_id));
     }
-    let sent = slot0
-        .express_client
-        .send_message(peer_ref, input)
-        .await
-        .map_err(|e| api_err(StatusCode::BAD_GATEWAY, "SEND_FAILED", e.to_string()))?;
+    let sent = tokio::time::timeout(
+        MTPROTO_RPC_TIMEOUT,
+        slot0.express_client.send_message(peer_ref, input),
+    )
+    .await
+    .map_err(|_| {
+        api_err(
+            StatusCode::GATEWAY_TIMEOUT,
+            "SEND_TIMEOUT",
+            "Timed out sending message",
+        )
+    })?
+    .map_err(|e| api_err(StatusCode::BAD_GATEWAY, "SEND_FAILED", e.to_string()))?;
 
     Ok(Json(serde_json::json!({
         "success": true,
@@ -1719,16 +2401,18 @@ async fn download_photo_size_bytes(
     if thumb.to_raw_input_location().is_some() {
         let mut dl = client.iter_download(thumb);
         let mut out = Vec::new();
+        let deadline = tokio::time::Instant::now() + MTPROTO_STREAM_TIMEOUT;
         loop {
-            match dl.next().await {
-                Ok(Some(chunk)) => {
+            match tokio::time::timeout_at(deadline, dl.next()).await {
+                Ok(Ok(Some(chunk))) => {
                     out.extend_from_slice(&chunk);
                     if out.len() > 2 * 1024 * 1024 {
                         break;
                     }
                 }
-                Ok(None) => break,
-                Err(e) => return Err(format!("thumb download failed: {e}")),
+                Ok(Ok(None)) => break,
+                Ok(Err(e)) => return Err(format!("thumb download failed: {e}")),
+                Err(_) => return Err("thumb download timed out".to_string()),
             }
         }
         if !out.is_empty() {
@@ -1755,11 +2439,21 @@ async fn thumb_handler(
 
     let (slot0, peer_ref) = resolve_peer_ref(&state, chat_id).await?;
     let peer_ref = crate::session::normalize_peer_ref_for_messages(chat_id, peer_ref);
-    let msgs = slot0
-        .express_client
-        .get_messages_by_id(peer_ref, &[message_id])
-        .await
-        .map_err(|e| api_err(StatusCode::BAD_GATEWAY, "THUMB_FETCH_FAILED", e.to_string()))?;
+    let msgs = tokio::time::timeout(
+        MTPROTO_RPC_TIMEOUT,
+        slot0
+            .express_client
+            .get_messages_by_id(peer_ref, &[message_id]),
+    )
+    .await
+    .map_err(|_| {
+        api_err(
+            StatusCode::GATEWAY_TIMEOUT,
+            "THUMB_FETCH_TIMEOUT",
+            "Timed out fetching message for thumbnail",
+        )
+    })?
+    .map_err(|e| api_err(StatusCode::BAD_GATEWAY, "THUMB_FETCH_FAILED", e.to_string()))?;
     let msg = msgs.into_iter().flatten().next().ok_or_else(|| {
         api_err(
             StatusCode::NOT_FOUND,
@@ -1782,7 +2476,6 @@ async fn thumb_handler(
         ));
     }
 
-    // Prefer medium downloadable thumb ("m", "x", "s") or cached, then try all remaining downloadable sizes
     let mut downloadable: Vec<(usize, &PhotoSize)> = thumbs
         .iter()
         .enumerate()
@@ -1872,21 +2565,35 @@ async fn chat_photo_handler(
     }
 
     let (slot0, peer_ref) = resolve_peer_ref(&state, chat_id).await?;
-    let peer = slot0
-        .express_client
-        .resolve_peer(peer_ref)
-        .await
-        .map_err(|e| {
-            api_err(
-                StatusCode::BAD_GATEWAY,
-                "PEER_RESOLVE_FAILED",
-                e.to_string(),
-            )
-        })?;
+    let peer = tokio::time::timeout(
+        MTPROTO_RPC_TIMEOUT,
+        slot0.express_client.resolve_peer(peer_ref),
+    )
+    .await
+    .map_err(|_| {
+        api_err(
+            StatusCode::GATEWAY_TIMEOUT,
+            "PEER_RESOLVE_TIMEOUT",
+            "Timed out resolving peer",
+        )
+    })?
+    .map_err(|e| {
+        api_err(
+            StatusCode::BAD_GATEWAY,
+            "PEER_RESOLVE_FAILED",
+            e.to_string(),
+        )
+    })?;
 
-    let chat_photo = peer
-        .photo(false)
+    let chat_photo = tokio::time::timeout(MTPROTO_RPC_TIMEOUT, peer.photo(false))
         .await
+        .map_err(|_| {
+            api_err(
+                StatusCode::GATEWAY_TIMEOUT,
+                "PHOTO_META_TIMEOUT",
+                "Timed out fetching chat photo metadata",
+            )
+        })?
         .map_err(|e| api_err(StatusCode::BAD_GATEWAY, "PHOTO_META_FAILED", e.to_string()))?
         .ok_or_else(|| {
             api_err(
@@ -1898,13 +2605,24 @@ async fn chat_photo_handler(
 
     let mut dl = slot0.express_client.iter_download(&chat_photo);
     let mut bytes = Vec::new();
-    while let Some(chunk) = dl.next().await.map_err(|e| {
-        api_err(
-            StatusCode::BAD_GATEWAY,
-            "PHOTO_DOWNLOAD_FAILED",
-            e.to_string(),
-        )
-    })? {
+    let deadline = tokio::time::Instant::now() + MTPROTO_STREAM_TIMEOUT;
+    while let Some(chunk) = tokio::time::timeout_at(deadline, dl.next())
+        .await
+        .map_err(|_| {
+            api_err(
+                StatusCode::GATEWAY_TIMEOUT,
+                "PHOTO_DOWNLOAD_TIMEOUT",
+                "Timed out downloading chat photo",
+            )
+        })?
+        .map_err(|e| {
+            api_err(
+                StatusCode::BAD_GATEWAY,
+                "PHOTO_DOWNLOAD_FAILED",
+                e.to_string(),
+            )
+        })?
+    {
         bytes.extend_from_slice(&chunk);
         if bytes.len() > 2 * 1024 * 1024 {
             break;
@@ -1957,17 +2675,27 @@ async fn ensure_media_meta(
 
     let (slot0, peer_ref) = resolve_peer_ref(state, chat_id).await?;
     let peer_ref = crate::session::normalize_peer_ref_for_messages(chat_id, peer_ref);
-    let msgs = slot0
-        .express_client
-        .get_messages_by_id(peer_ref, &[message_id])
-        .await
-        .map_err(|e| {
-            api_err(
-                StatusCode::BAD_GATEWAY,
-                "MESSAGE_FETCH_FAILED",
-                e.to_string(),
-            )
-        })?;
+    let msgs = tokio::time::timeout(
+        MTPROTO_RPC_TIMEOUT,
+        slot0
+            .express_client
+            .get_messages_by_id(peer_ref, &[message_id]),
+    )
+    .await
+    .map_err(|_| {
+        api_err(
+            StatusCode::GATEWAY_TIMEOUT,
+            "MESSAGE_FETCH_TIMEOUT",
+            "Timed out fetching message metadata",
+        )
+    })?
+    .map_err(|e| {
+        api_err(
+            StatusCode::BAD_GATEWAY,
+            "MESSAGE_FETCH_FAILED",
+            e.to_string(),
+        )
+    })?;
     let msg = msgs.into_iter().flatten().next().ok_or_else(|| {
         api_err(
             StatusCode::NOT_FOUND,
@@ -2013,15 +2741,26 @@ async fn stream_url_handler(
     })))
 }
 
+#[derive(Deserialize, Default)]
+struct StreamProxyQuery {
+    st: Option<String>,
+}
+
 async fn stream_proxy_handler(
     State(state): State<Arc<AppState>>,
     AxumPath((stream_token, chat_id, message_id, _filename)): AxumPath<(String, i64, i32, String)>,
+    Query(query): Query<StreamProxyQuery>,
     method: Method,
     req: Request,
 ) -> Response {
-    if !constant_time_token_match(&state.stream_token, &stream_token) {
+    let query_token_valid = query
+        .st
+        .as_deref()
+        .is_some_and(|tok| state.validate_ephemeral_stream_token(tok, chat_id, message_id));
+    if !query_token_valid && !constant_time_token_match(&state.stream_token, &stream_token) {
         return StatusCode::FORBIDDEN.into_response();
     }
+    let _active_stream = state.telemetry.track_active_stream();
 
     let meta = match ensure_media_meta(&state, chat_id, message_id, None).await {
         Ok(m) => m,
@@ -2293,7 +3032,6 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         state.bound_port.store(port, Ordering::Relaxed);
 
-        // Seed stream metadata & RAM page so /stream works offline in test
         let payload = Bytes::from_static(b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ");
         state
             .stream_engine
@@ -2326,7 +3064,6 @@ mod tests {
             let _ = axum::serve(listener, router).await;
         });
 
-        // 1. Missing token -> 401
         let r_unauth = send_raw_http(
             port,
             "GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
@@ -2334,7 +3071,6 @@ mod tests {
         .await;
         assert!(r_unauth.starts_with("HTTP/1.1 401"));
 
-        // 2. Valid token -> 200 with expected keys
         let r_health = send_raw_http(
             port,
             &format!(
@@ -2346,7 +3082,6 @@ mod tests {
         assert!(r_health.contains("\"disk_cache_max_mb\":64"));
         assert!(r_health.contains("\"active_accounts\":0"));
 
-        // 3. Invalid stream token -> 403
         let r_bad_stream = send_raw_http(
             port,
             "GET /stream/wrongtoken/-1001234567/42/sample.mp4 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
@@ -2354,7 +3089,6 @@ mod tests {
         .await;
         assert!(r_bad_stream.starts_with("HTTP/1.1 403"));
 
-        // 4. Valid stream token + Range bytes=10-19 -> 206 Partial Content
         let r_partial = send_raw_http(
             port,
             &format!(
@@ -2371,7 +3105,6 @@ mod tests {
             .contains("accept-ranges: bytes"));
         assert!(r_partial.ends_with("ABCDEFGHIJ"));
 
-        // 5. HEAD request -> 206 with empty body
         let r_head = send_raw_http(
             port,
             &format!(
@@ -2383,7 +3116,6 @@ mod tests {
         assert!(r_head.to_ascii_lowercase().contains("content-length: 5"));
         assert!(r_head.ends_with("\r\n\r\n"));
 
-        // 6. Out-of-bounds range -> 416
         let r_416 = send_raw_http(
             port,
             &format!(
@@ -2454,7 +3186,6 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         let stream_tok = state.stream_token.clone();
 
-        // 1. Full 200 OK response (no Range header)
         let full_payload = Bytes::from_static(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ012345");
         state
             .stream_engine
@@ -2481,7 +3212,6 @@ mod tests {
             full_payload.clone(),
         );
 
-        // 2. Zero-byte media
         state
             .stream_engine
             .put_media_meta(MediaStreamMeta {
@@ -2499,7 +3229,6 @@ mod tests {
             })
             .await;
 
-        // 3. Empty page -> UnexpectedEof guard
         state
             .stream_engine
             .put_media_meta(MediaStreamMeta {
@@ -2525,7 +3254,6 @@ mod tests {
             Bytes::new(),
         );
 
-        // 4. Short page (5 bytes) with Range: bytes=10-19 -> in_page_start >= len UnexpectedEof guard
         state
             .stream_engine
             .put_media_meta(MediaStreamMeta {
@@ -2580,7 +3308,6 @@ mod tests {
         assert!(r_zero.to_ascii_lowercase().contains("content-length: 0"));
         assert!(r_zero.ends_with("\r\n\r\n"));
 
-        // Empty page triggers UnexpectedEof -> stream aborts cleanly without sending 32 bytes
         let r_empty_page = send_raw_http(
             port,
             &format!(
@@ -2596,7 +3323,6 @@ mod tests {
             assert!(empty_body.is_empty());
         }
 
-        // Short page with Range: bytes=10-19 triggers UnexpectedEof without panicking
         let r_short_page = send_raw_http(
             port,
             &format!(
@@ -2638,7 +3364,6 @@ mod tests {
             api_hash: "0123456789abcdef0123456789abcdef".to_string(),
         });
 
-        // Write a malformed/tampered TGS1 session file for slot 0
         let slot0_path = session_file_path(&files_dir, 0);
         std::fs::write(&slot0_path, b"TGS10123456789abtamperedciphertextandtagdata").unwrap();
 
@@ -2657,6 +3382,54 @@ mod tests {
         let resp = send_raw_http(port, &req).await;
         assert!(resp.starts_with("HTTP/1.1 500"));
         assert!(resp.contains("SESSION_READ_ERROR"));
+
+        srv.abort();
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn test_telemetry_endpoint_requires_auth_and_returns_metrics() {
+        let base = std::env::temp_dir().join(format!(
+            "tg_core_telemetry_test_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let token = "test_core_token_telemetry".to_string();
+        let state = build_app_state(
+            base.join("files"),
+            base.join("cache"),
+            32,
+            token.clone(),
+            [0x33u8; 32],
+        )
+        .unwrap();
+        state.telemetry.record_chunk_success(1, 524_288, 1_500);
+        state
+            .telemetry
+            .record_timeout(1, "GetFile timeout on slot 0");
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let router = build_router(Arc::clone(&state));
+        let srv = tokio::spawn(async move {
+            let _ = axum::serve(listener, router).await;
+        });
+
+        let unauth = "GET /v1/telemetry HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+        let unauth_resp = send_raw_http(port, unauth).await;
+        assert!(unauth_resp.starts_with("HTTP/1.1 401"));
+
+        let auth = format!(
+            "GET /v1/telemetry HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Core-Token: {token}\r\nConnection: close\r\n\r\n"
+        );
+        let auth_resp = send_raw_http(port, &auth).await;
+        assert!(auth_resp.starts_with("HTTP/1.1 200"));
+        assert!(auth_resp.contains("\"chunks_served\":1"));
+        assert!(auth_resp.contains("\"timeouts\":1"));
+        assert!(auth_resp.contains("\"per_dc\""));
+        assert!(auth_resp.contains("\"recent_errors\""));
 
         srv.abort();
         let _ = std::fs::remove_dir_all(&base);

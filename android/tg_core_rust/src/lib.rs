@@ -4,6 +4,7 @@ pub mod safety;
 pub mod server;
 pub mod session;
 pub mod stream;
+pub mod telemetry;
 pub mod upload;
 
 use jni::objects::{JClass, JString};
@@ -216,9 +217,12 @@ pub extern "system" fn Java_com_tgpowersuite_app_core_RustCoreBridge_nativeSetCa
     } else {
         cache_max_mb as u64
     };
-    let guard = SERVER_INSTANCE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(ref srv) = *guard {
-        srv.state.disk_cache.set_max_mb(max_mb);
+    let disk_cache = {
+        let guard = SERVER_INSTANCE.lock().unwrap_or_else(|e| e.into_inner());
+        guard.as_ref().map(|srv| Arc::clone(&srv.state.disk_cache))
+    };
+    if let Some(disk_cache) = disk_cache {
+        disk_cache.set_max_mb(max_mb);
     }
 }
 
@@ -227,13 +231,52 @@ pub extern "system" fn Java_com_tgpowersuite_app_core_RustCoreBridge_nativeClear
     _env: JNIEnv<'_>,
     _class: JClass<'_>,
 ) -> jlong {
-    let guard = SERVER_INSTANCE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(ref srv) = *guard {
-        let ram = srv.state.ram_cache.clear();
-        let disk = srv.state.disk_cache.clear();
+    let caches = {
+        let guard = SERVER_INSTANCE.lock().unwrap_or_else(|e| e.into_inner());
+        guard.as_ref().map(|srv| {
+            (
+                Arc::clone(&srv.state.ram_cache),
+                Arc::clone(&srv.state.disk_cache),
+            )
+        })
+    };
+    if let Some((ram_cache, disk_cache)) = caches {
+        let ram = ram_cache.clear();
+        let disk = disk_cache.clear();
         ram.saturating_add(disk) as jlong
     } else {
         0
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_tgpowersuite_app_core_RustCoreBridge_nativeMintStreamToken(
+    env: JNIEnv<'_>,
+    _class: JClass<'_>,
+    chat_id: jlong,
+    message_id: jlong,
+) -> jstring {
+    let token = (|| -> Result<String, String> {
+        let msg_id = i32::try_from(message_id)
+            .map_err(|_| format!("message_id out of i32 range: {message_id}"))?;
+        let state = {
+            let guard = SERVER_INSTANCE.lock().unwrap_or_else(|e| e.into_inner());
+            guard.as_ref().map(|srv| Arc::clone(&srv.state))
+        }
+        .ok_or_else(|| "Server is not running".to_string())?;
+        state.mint_ephemeral_stream_token(chat_id, msg_id)
+    })();
+
+    let out = match token {
+        Ok(tok) => tok,
+        Err(e) => {
+            set_last_error(e);
+            String::new()
+        }
+    };
+    match env.new_string(&out) {
+        Ok(s) => s.into_raw(),
+        Err(_) => std::ptr::null_mut(),
     }
 }
 

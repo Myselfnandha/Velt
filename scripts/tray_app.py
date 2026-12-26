@@ -25,7 +25,6 @@ except ImportError:
     print("[ERROR] pystray is not installed. Run: pip install pystray")
     sys.exit(1)
 
-# Application Paths
 SCRIPT_DIR = Path(__file__).resolve().parent
 ROOT_DIR = SCRIPT_DIR.parent
 ASSETS_DIR = ROOT_DIR / "assets"
@@ -69,11 +68,11 @@ _CONNECT_HOST = "127.0.0.1" if _RAW_HOST in ("0.0.0.0", "::", "") else _RAW_HOST
 API_AUTH_TOKEN = _load_env_setting("API_AUTH_TOKEN", "")
 API_BASE = f"http://{_CONNECT_HOST}:{PORT}/api"
 
-# Single Instance Socket Lock
 _LOCK_PORT = 49888
 _lock_socket = None
 
 def acquire_single_instance_lock() -> bool:
+    # bind a local port as a cheap cross-desktop mutex so we don't spawn duplicate icons
     global _lock_socket
     try:
         _lock_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -83,7 +82,6 @@ def acquire_single_instance_lock() -> bool:
     except socket.error:
         return False
 
-# Desktop Notification Helper
 def send_notification(title: str, message: str, icon_path: Optional[str] = None):
     try:
         cmd = ["notify-send", "-a", "TPot.G", title, message]
@@ -95,9 +93,9 @@ def send_notification(title: str, message: str, icon_path: Optional[str] = None)
     except Exception as e:
         print(f"[Notify] Failed to send notification: {e}")
 
-# High-DPI Static Tray Icon
 def get_static_tray_icon() -> Image.Image:
     """Loads a crisp, high-DPI static icon without dynamic redraw badges."""
+    # avoid dynamic badge redraws since they flicker on some linux panels
     size = 64
     base_icon_path = ASSETS_DIR / "tg-power-suite.png"
     if not base_icon_path.exists():
@@ -111,7 +109,7 @@ def get_static_tray_icon() -> Image.Image:
         except Exception:
             pass
 
-    # Procedural fallback
+    # draw a minimal fallback icon if the asset file is missing or unreadable
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
     draw.ellipse((4, 4, size - 4, size - 4), fill="#6c5ce7", outline="#00cec9", width=3)
@@ -145,6 +143,7 @@ class LinuxTrayApp:
 
     def poll_notifications(self):
         """Background thread monitoring tasks ONLY for desktop notifications without touching icon image."""
+        # skip firing toasts on the initial snapshot so old completed tasks don't spam the user
         while self.is_running:
             try:
                 tasks = self.fetch_api("/tasks")
@@ -213,11 +212,11 @@ class LinuxTrayApp:
         )
 
     def run(self):
+        # keep the tray event loop on the main thread; pystray requires it on most backends
         if not acquire_single_instance_lock():
             print("[TrayApp] TPot.G Tray is already running. Exiting.")
             sys.exit(0)
 
-        # Load static icon once
         static_img = get_static_tray_icon()
         self.icon = pystray.Icon(
             "tg_power_suite_tray",
@@ -226,13 +225,11 @@ class LinuxTrayApp:
             self.build_menu()
         )
 
-        # Start desktop notification monitor in background
         monitor_thread = threading.Thread(target=self.poll_notifications, daemon=True)
         monitor_thread.start()
 
         send_notification("TPot.G", "System Tray Active.")
 
-        # Run tray loop (blocks main thread)
         self.icon.run()
 
 

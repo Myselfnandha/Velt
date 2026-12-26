@@ -16,13 +16,11 @@ from telethon.crypto import AuthKey
 from telethon import errors
 from telethon.tl.types import InputFileLocation
 
-# Ensure backend directory is in python path
 TESTS_DIR = Path(__file__).resolve().parent
 BACKEND_DIR = TESTS_DIR.parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-# Set test environment
 os.environ["SESSION_MASTER_KEY_B64"] = "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE="
 os.environ["ADMIN_BOOTSTRAP_TOKEN"] = "secure-bootstrap-token-tg-suite"
 os.environ["MULTI_TENANT_STREAMING_ENABLED"] = "true"
@@ -97,56 +95,43 @@ async def create_test_session():
             pass
 
 
-# =========================================================================
-# 1. Phase 3A: Admin Bootstrap Security & Remote Impersonation Prevention
-# =========================================================================
 @pytest.mark.asyncio
 async def test_admin_bootstrap_security_hardened():
     async with create_test_session() as session:
-        # 1. Unauthenticated registration without token creates standard user, NOT admin
         user1, _ = await IdentityService.register_user(session, "standard_user", "Pass12345678!")
         assert user1.role == "user"
 
-        # 2. Registration with wrong token fails
         with pytest.raises(ValueError, match="Invalid admin bootstrap token"):
             await IdentityService.register_user(
                 session, "attacker", "Pass12345678!", bootstrap_token="wrong_token"
             )
 
-        # 3. Registration with matching token succeeds as admin
         admin_user, _ = await IdentityService.register_user(
             session, "true_admin", "AdminPass123!", bootstrap_token="secure-bootstrap-token-tg-suite"
         )
         assert admin_user.role == "admin"
 
-        # 4. Once admin exists, subsequent bootstrap attempts are completely disabled
         with pytest.raises(ValueError, match="already bootstrapped"):
             await IdentityService.register_user(
                 session, "second_admin", "AdminPass123!", bootstrap_token="secure-bootstrap-token-tg-suite"
             )
 
 
-# =========================================================================
-# 2. Phase 3A: Device Approval Security (Untrusted Cannot Approve Itself)
-# =========================================================================
+# pairing security boundary: unapproved devices cant self-promote to trusted
 @pytest.mark.asyncio
 async def test_untrusted_device_cannot_approve_itself():
     async with create_test_session() as session:
         user, _ = await IdentityService.register_user(session, "device_owner", "Pass12345678!")
-        # 1st verified device
         dev1, is_v1, _ = await DeviceService.register_or_resolve_device(session, user.id, "Verified PC", "fp-trusted")
         assert is_v1 is True
 
-        # 2nd unknown pending device
         dev2, is_v2, code = await DeviceService.register_or_resolve_device(session, user.id, "Pending Phone", "fp-untrusted")
         assert is_v2 is False
         assert dev2.verified_at is None
         assert code is not None
 
-        # 3rd pending device (to test unverified approver)
         dev3, _, _ = await DeviceService.register_or_resolve_device(session, user.id, "Pending Laptop", "fp-pending-2")
 
-        # Test get_pending_devices permissions and output schema
         with pytest.raises(PermissionError, match="Only verified devices can review pending device approval requests"):
             await DeviceService.get_pending_devices(session, user.id, approver_device_id=dev3.id)
 
@@ -156,7 +141,6 @@ async def test_untrusted_device_cannot_approve_itself():
         assert str(dev2.id) in pending_ids
         assert str(dev3.id) in pending_ids
 
-        # Untrusted device attempting to approve itself is rejected
         with pytest.raises(PermissionError, match="An unverified device cannot approve itself"):
             await DeviceService.approve_device(
                 session=session,
@@ -166,7 +150,6 @@ async def test_untrusted_device_cannot_approve_itself():
                 approver_device_id=dev2.id
             )
 
-        # Non-verified approver device is rejected
         with pytest.raises(PermissionError, match="Device approval requires an already-verified trusted device session"):
             await DeviceService.approve_device(
                 session=session,
@@ -176,7 +159,6 @@ async def test_untrusted_device_cannot_approve_itself():
                 approver_device_id=dev3.id
             )
 
-        # Verified approver session approves successfully
         approved = await DeviceService.approve_device(
             session=session,
             user_id=user.id,
@@ -191,9 +173,6 @@ async def test_untrusted_device_cannot_approve_itself():
         assert updated.verified_at is not None
 
 
-# =========================================================================
-# 3. Phase 3B: Cryptographic Playback Grant Issuance & Signature Verification
-# =========================================================================
 def test_playback_grant_issuance_and_signing():
     service = PlaybackGrantService(default_ttl_seconds=3600)
     user_id = uuid.uuid4()
@@ -209,41 +188,30 @@ def test_playback_grant_issuance_and_signing():
     assert token is not None
     assert "." in token
 
-    # Verification with exact media parameters succeeds
     grant = service.verify_grant(token, chat_id, message_id, operation="stream")
     assert grant is not None
     assert grant.user_id == user_id
-    assert grant.chat_id == "1234567890"  # Normalized
+    assert grant.chat_id == "1234567890"
     assert grant.message_id == 42
     assert grant.operation == "stream"
     assert grant.expires_at > time.time()
 
 
-# =========================================================================
-# 4. Phase 3B: Playback Grant Tampering & Media Mismatch Rejection
-# =========================================================================
 def test_playback_grant_tampering_and_mismatch_rejection():
     service = PlaybackGrantService(default_ttl_seconds=3600)
     user_id = uuid.uuid4()
     token = service.issue_grant(user_id=user_id, chat_id="-1009876543210", message_id=50)
 
-    # 1. Tampered token signature fails
     tampered = token[:-4] + "ffff"
     assert service.verify_grant(tampered, "-1009876543210", 50) is None
 
-    # 2. Reusing grant token on a DIFFERENT message fails
     assert service.verify_grant(token, "-1009876543210", 51) is None
 
-    # 3. Reusing grant token on a DIFFERENT chat fails
     assert service.verify_grant(token, "-1001111111111", 50) is None
 
-    # 4. Reusing stream grant for download when operation is restricted fails
     assert service.verify_grant(token, "-1009876543210", 50, operation="download") is None
 
 
-# =========================================================================
-# 5. Phase 3B: Playback Grant Revocation Lifecycle
-# =========================================================================
 def test_playback_grant_revocation_lifecycle():
     service = PlaybackGrantService(default_ttl_seconds=3600)
     user_id = uuid.uuid4()
@@ -253,25 +221,18 @@ def test_playback_grant_revocation_lifecycle():
     g1 = service.verify_grant(token1, "111", 1)
     assert g1 is not None
 
-    # Explicit revocation of grant 1
     revoked = service.revoke_grant(user_id, g1.grant_id)
     assert revoked is True
 
-    # Immediate rejection of revoked grant
     assert service.verify_grant(token1, "111", 1) is None
 
-    # Grant 2 remains active
     assert service.verify_grant(token2, "222", 2) is not None
 
-    # Bulk revocation of all user grants
     count = service.revoke_all_user_grants(user_id)
     assert count >= 1
     assert service.verify_grant(token2, "222", 2) is None
 
 
-# =========================================================================
-# 6. Phase 3F: Stream Cache Tenant Isolation
-# =========================================================================
 def test_stream_cache_tenant_isolation(tmp_path, monkeypatch):
     cache_dir = tmp_path / "tg_cache"
     blocks_dir = cache_dir / "blocks"
@@ -287,26 +248,19 @@ def test_stream_cache_tenant_isolation(tmp_path, monkeypatch):
     chat_id = "channel_99"
     message_id = 777
 
-    # User A caches block 0
     sample_data = b"TENANT_A_EXCLUSIVE_STREAMING_DATA"
     manager.save_block(chat_id, message_id, 0, sample_data, user_id=user_a)
 
-    # User A can read their block
     read_a = manager.read_block_slice(chat_id, message_id, 0, 0, len(sample_data), user_id=user_a)
     assert read_a == sample_data
 
-    # User B querying for the SAME (chat_id, message_id) CANNOT access User A's cache
     read_b = manager.read_block_slice(chat_id, message_id, 0, 0, len(sample_data), user_id=user_b)
     assert read_b is None
 
-    # Unauthenticated/legacy query also cannot access User A's isolated cache
     read_unauth = manager.read_block_slice(chat_id, message_id, 0, 0, len(sample_data), user_id=None)
     assert read_unauth is None
 
 
-# =========================================================================
-# 7. Phase 3C: Per-User Turbo Pool Ceiling (Max 3 Accounts Strict Enforcement)
-# =========================================================================
 @pytest.mark.asyncio
 async def test_turbo_pool_max_3_accounts_enforcement():
     async with create_test_session() as session:
@@ -314,11 +268,9 @@ async def test_turbo_pool_max_3_accounts_enforcement():
         tg_repo = TelegramAccountRepository(session)
         vault_repo = SessionVaultRepository(session)
 
-        # Add 1 primary account
         acc1 = await tg_repo.create_account(user.id, 1001, "primary", "user1")
         await vault_repo.save_session(user.id, acc1.id, make_valid_string_session())
 
-        # Add 2 secondary turbo accounts
         acc2 = await tg_repo.create_account(user.id, 1002, "turbo", "user2")
         await vault_repo.save_session(user.id, acc2.id, make_valid_string_session())
 
@@ -326,7 +278,6 @@ async def test_turbo_pool_max_3_accounts_enforcement():
         await vault_repo.save_session(user.id, acc3.id, make_valid_string_session())
         await session.commit()
 
-        # Sync pool
         pool = await turbo_pool_manager.get_pool(user.id)
         with patch.object(MultiTenantTelegramManager, "get_client") as mock_get_client:
             mock_client = MagicMock()
@@ -339,22 +290,17 @@ async def test_turbo_pool_max_3_accounts_enforcement():
             assert len(pool.workers) <= MAX_ACCOUNTS_PER_USER
 
 
-# =========================================================================
-# 8. Phase 3D: Media Eligibility & File Reference Binding
-# =========================================================================
 @pytest.mark.asyncio
 async def test_turbo_pool_media_eligibility_and_file_reference_binding():
     user_id = uuid.uuid4()
     pool = UserTurboPool(user_id)
 
-    # Setup worker 1 (eligible with its own valid media message)
     client1 = MagicMock()
     msg1 = MagicMock()
     msg1.media = MagicMock()
     file_loc1 = InputFileLocation(volume_id=1, local_id=1, secret=111, file_reference=b"ref_worker_1")
     client1.get_messages = AsyncMock(return_value=msg1)
 
-    # Setup worker 2 (ineligible - channel private / lacks permission)
     client2 = MagicMock()
     client2.get_messages = AsyncMock(side_effect=errors.ChannelPrivateError(request=None))
 
@@ -385,9 +331,6 @@ async def test_turbo_pool_media_eligibility_and_file_reference_binding():
         assert worker2.is_eligible is False
 
 
-# =========================================================================
-# 9. Phase 3D: FloodWait Isolation & Worker Cooldown
-# =========================================================================
 @pytest.mark.asyncio
 async def test_turbo_pool_floodwait_isolation():
     worker = AccountWorker(
@@ -398,7 +341,6 @@ async def test_turbo_pool_floodwait_isolation():
     )
     assert worker.is_cooling_down is False
 
-    # Simulate FloodWait error of 15 seconds
     fw_err = errors.FloodWaitError(request=None)
     fw_err.seconds = 15
     worker.record_error(fw_err)
@@ -408,9 +350,7 @@ async def test_turbo_pool_floodwait_isolation():
     assert worker.consecutive_errors == 1
 
 
-# =========================================================================
-# 10. Phase 3E: Adaptive Multi-Turbo Scheduler Modes & Deterministic Assembly
-# =========================================================================
+# chunks arrive out of order across turbo workers; reassembly still has to be byte-exact
 @pytest.mark.asyncio
 async def test_turbo_pool_modes_and_deterministic_chunk_assembly():
     user_id = uuid.uuid4()
@@ -427,28 +367,24 @@ async def test_turbo_pool_modes_and_deterministic_chunk_assembly():
     pool.workers[worker1.account_id] = worker1
     pool.workers[worker2.account_id] = worker2
 
-    # Mode 1: OFF -> Selects primary worker only
     pool.set_mode(TurboMode.OFF)
     selected_off = pool.select_best_worker([worker1, worker2])
     assert selected_off.role == "primary"
 
-    # Mode 2: BALANCED -> Selects worker with lowest active in-flight requests
     pool.set_mode(TurboMode.BALANCED)
     worker1.active_in_flight = 2
     worker2.active_in_flight = 0
     selected_balanced = pool.select_best_worker([worker1, worker2])
     assert selected_balanced.account_id == worker2.account_id
 
-    # Mode 3: ADAPTIVE -> Weights EWMA latency and in-flight count
     pool.set_mode(TurboMode.ADAPTIVE)
     worker1.active_in_flight = 0
-    worker1.ewma_latency_ms = 40.0  # Fast worker
+    worker1.ewma_latency_ms = 40.0
     worker2.active_in_flight = 0
-    worker2.ewma_latency_ms = 350.0  # Slow worker
+    worker2.ewma_latency_ms = 350.0
     selected_adaptive = pool.select_best_worker([worker1, worker2])
     assert selected_adaptive.account_id == worker1.account_id
 
-    # Deterministic chunk stream assembly
     chunks_delivered = []
     chunk_map = {
         0: b"CHUNK_PART_00000_",
@@ -458,7 +394,7 @@ async def test_turbo_pool_modes_and_deterministic_chunk_assembly():
     }
 
     async def mock_fetch_chunk(w, offset, limit, retries=2):
-        idx = offset // (17)  # length of each chunk
+        idx = offset // (17)
         await asyncio.sleep(0.01)
         return chunk_map.get(idx, b"")
 
@@ -469,7 +405,7 @@ async def test_turbo_pool_modes_and_deterministic_chunk_assembly():
             chat_id="chan",
             message_id=1,
             start_byte=0,
-            end_byte=67,  # 4 * 17 - 1
+            end_byte=67,
             chunk_size=17
         ):
             chunks_delivered.append(chunk)
@@ -478,15 +414,11 @@ async def test_turbo_pool_modes_and_deterministic_chunk_assembly():
         assert assembled == b"CHUNK_PART_00000_CHUNK_PART_00001_CHUNK_PART_00002_CHUNK_PART_00003_"
 
 
-# =========================================================================
-# 11. Phase 3B: Streaming Gateway Authorization Gate
-# =========================================================================
 @pytest.mark.asyncio
 async def test_streaming_gateway_authorization_gate():
     from app.auth import verify_auth
     from fastapi import Request
 
-    # 1. Remote request without auth raises 401
     mock_remote_req = MagicMock(spec=Request)
     mock_remote_req.headers = {"host": "streaming.example.com"}
     mock_remote_req.client = MagicMock(host="198.51.100.42")
@@ -500,7 +432,6 @@ async def test_streaming_gateway_authorization_gate():
             await verify_auth(mock_remote_req)
         assert "401" in str(exc_info.value) or "403" in str(exc_info.value)
 
-    # 2. Remote request with valid Playback Grant succeeds
     user_id = uuid.uuid4()
     grant_token = playback_grant_service.issue_grant(user_id, "12345", 100)
     mock_granted_req = MagicMock(spec=Request)
@@ -512,15 +443,11 @@ async def test_streaming_gateway_authorization_gate():
     mock_granted_req.state = MagicMock()
 
     with patch("app.auth.is_loopback_request", return_value=False):
-        # Should not raise exception
         await verify_auth(mock_granted_req)
         assert getattr(mock_granted_req.state, "grant", None) is not None
         assert mock_granted_req.state.grant.chat_id == "12345"
 
 
-# =========================================================================
-# 12. Phase 3A: WebSocket Handshake & Multi-Tenant Room Isolation
-# =========================================================================
 @pytest.mark.asyncio
 async def test_websocket_tenant_room_isolation():
     from app.socket_handlers import connect, sio, emit_to_user
@@ -547,10 +474,8 @@ async def test_websocket_tenant_room_isolation():
 
         await connect(sid, environ, auth=None)
 
-        # Verified joining user's tenant-isolated room
         mock_enter_room.assert_any_call(sid, f"user_{user_id}")
         mock_enter_room.assert_any_call(sid, f"device_{mock_principal.device_id}")
 
-        # Emitting to tenant delivers strictly to user_{user_id}
         await emit_to_user(user_id, "turbo:metric", {"speed": "25MB/s"})
         mock_emit.assert_any_call("turbo:metric", {"speed": "25MB/s"}, room=f"user_{user_id}")

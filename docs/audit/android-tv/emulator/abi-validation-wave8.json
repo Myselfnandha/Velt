@@ -1,0 +1,90 @@
+[
+  {
+    "apk": "android/app/build/outputs/apk/tv/release/app-tv-arm64-v8a-release.apk",
+    "size_bytes": 17541053,
+    "valid": true,
+    "abis": {
+      "arm64-v8a": {
+        "lib_count": 13,
+        "has_rust_core": true,
+        "missing_required": [],
+        "elf_errors": []
+      }
+    },
+    "errors": []
+  },
+  {
+    "apk": "android/app/build/outputs/apk/tv/release/app-tv-armeabi-v7a-release.apk",
+    "size_bytes": 16544063,
+    "valid": true,
+    "abis": {
+      "armeabi-v7a": {
+        "lib_count": 13,
+        "has_rust_core": true,
+        "missing_required": [],
+        "elf_errors": []
+      }
+    },
+    "errors": []
+  },
+  {
+    "apk": "android/app/build/outputs/apk/tv/release/app-tv-universal-release.apk",
+    "size_bytes": 56760738,
+    "valid": true,
+    "abis": {
+      "arm64-v8a": {
+        "lib_count": 13,
+        "has_rust_core": true,
+        "missing_required": [],
+        "elf_errors": []
+      },
+      "armeabi-v7a": {
+        "lib_count": 13,
+        "has_rust_core": true,
+        "missing_required": [],
+        "elf_errors": []
+      },
+      "x86": {
+        "lib_count": 13,
+        "has_rust_core": true,
+        "missing_required": [],
+        "elf_errors": []
+      },
+      "x86_64": {
+        "lib_count": 13,
+        "has_rust_core": true,
+        "missing_required": [],
+        "elf_errors": []
+      }
+    },
+    "errors": []
+  },
+  {
+    "apk": "android/app/build/outputs/apk/tv/release/app-tv-x86_64-release.apk",
+    "size_bytes": 18369662,
+    "valid": true,
+    "abis": {
+      "x86_64": {
+        "lib_count": 13,
+        "has_rust_core": true,
+        "missing_required": [],
+        "elf_errors": []
+      }
+    },
+    "errors": []
+  },
+  {
+    "apk": "android/app/build/outputs/apk/tv/release/app-tv-x86-release.apk",
+    "size_bytes": 18183731,
+    "valid": true,
+    "abis": {
+      "x86": {
+        "lib_count": 13,
+        "has_rust_core": true,
+        "missing_required": [],
+        "elf_errors": []
+      }
+    },
+    "errors": []
+  }
+]

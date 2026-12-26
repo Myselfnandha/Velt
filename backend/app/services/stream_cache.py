@@ -153,6 +153,7 @@ class StreamCacheManager:
         p = self.get_block_path(chat_id, message_id, block_idx, user_id=user_id)
         tmp = p.with_suffix(f".tmp.{uuid.uuid4().hex[:8]}")
         try:
+                # write to temp file + fsync + replace so a crash never leaves a half-written 10mb block
             with open(tmp, "wb") as f:
                 f.write(data)
                 f.flush()
@@ -419,7 +420,6 @@ class StreamCacheManager:
             lock = self._merge_locks[key]
 
         with lock:
-            # Check if already completed by another thread/request
             cached = self.get_cached_file(chat_id, message_id, expected_size=total_file_size, user_id=user_id)
             if cached:
                 return cached
@@ -430,7 +430,6 @@ class StreamCacheManager:
                 if not self.has_block(chat_id, message_id, i, expected, user_id=user_id):
                     return None
 
-            # All blocks present -> Assemble into full cached file
             target_path = self.get_cache_path(chat_id, message_id, filename, user_id=user_id)
             tmp_target = target_path.with_suffix(f".merging.{uuid.uuid4().hex[:8]}")
             try:
@@ -448,7 +447,6 @@ class StreamCacheManager:
                 os.replace(tmp_target, target_path)
                 logger.info(f"Assembled complete movie from {total_blocks} blocks: {target_path.name}")
 
-                # Clean block fragments only after successful assembly and verification
                 for i in range(total_blocks):
                     self.get_block_path(chat_id, message_id, i, user_id=user_id).unlink(missing_ok=True)
 
@@ -458,7 +456,6 @@ class StreamCacheManager:
                     "completed": True
                 }
 
-                # Automatically trigger offline stream saver if enabled
                 try:
                     from app.services.stream_saver import stream_saver_service
                     if stream_saver_service.is_enabled and filename:

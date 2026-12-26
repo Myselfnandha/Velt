@@ -1,0 +1,38 @@
+{
+  "commit": "1fcef4b2df169dae46b15e7eabbf61e7ebbef4c6",
+  "date": "2026-12-25",
+  "executed": [
+    {
+      "suite": "android/tg_core_rust cargo test --lib",
+      "passed": 40,
+      "failed": 0,
+      "skipped": 0,
+      "duration_s": 0.27
+    },
+    {
+      "suite": "android :app:testTvDebugUnitTest",
+      "suites": 7,
+      "passed": 29,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "suite": "android :app:testPhoneDebugUnitTest",
+      "suites": 7,
+      "passed": 29,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "suite": "emulator-5554 smoke (v16.1-v16.6)",
+      "passed": 1,
+      "notes": "Clean launch, libtg_core.so loaded, 0 FATAL/ANR/IllegalStateException; caught live DPAD_DOWN from Cinema bug fixed in 1fcef4b"
+    }
+  ],
+  "missing_suites": [
+    "androidTest (0)",
+    "Compose UI D-pad tests (0)",
+    "Macrobenchmark / Baseline Profile (0)",
+    "Physical TV endurance (0)"
+  ]
+}

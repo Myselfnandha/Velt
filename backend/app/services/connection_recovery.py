@@ -21,25 +21,25 @@ logger = logging.getLogger("connection_recovery")
 
 
 class ConnectionState(str, enum.Enum):
-    CONNECTED = "CONNECTED"          # Sender is healthy and recent requests are succeeding
-    DEGRADED = "DEGRADED"            # Elevated latency/timeouts; reduce prefetch, retain working connections
-    RECOVERING = "RECOVERING"        # One supervisor is performing reconnect; others await result
-    VERIFYING = "VERIFYING"          # Confirming connection and auth usability before re-enabling traffic
-    BACKOFF = "BACKOFF"              # In backoff delay after transient failure
-    COOLDOWN = "COOLDOWN"            # RateGovernor / FloodWait cooldown active (reconnect prohibited!)
-    AUTH_REQUIRED = "AUTH_REQUIRED"  # Genuine session revocation or unlinking; user action needed
+    CONNECTED = "CONNECTED"
+    DEGRADED = "DEGRADED"
+    RECOVERING = "RECOVERING"
+    VERIFYING = "VERIFYING"
+    BACKOFF = "BACKOFF"
+    COOLDOWN = "COOLDOWN"
+    AUTH_REQUIRED = "AUTH_REQUIRED"
 
 
 class RecoveryReason(str, enum.Enum):
-    SOCKET_RESET = "SOCKET_RESET"                  # ConnectionResetError, BrokenPipeError, EOF
-    NETWORK_RESTORED = "NETWORK_RESTORED"          # Netlink carrier up, route change
-    TIMEOUT = "TIMEOUT"                            # Repeated MTProto request timeout
-    DC_MIGRATE = "DC_MIGRATE"                      # FILE_MIGRATE_X
-    FILE_REF_EXPIRED = "FILE_REF_EXPIRED"          # FILE_REFERENCE_EXPIRED
-    FLOOD_WAIT = "FLOOD_WAIT"                      # FLOOD_WAIT_X
-    SESSION_REVOKED = "SESSION_REVOKED"            # AUTH_KEY_UNREGISTERED, SESSION_REVOKED
-    RUST_IPC_ERROR = "RUST_IPC_ERROR"              # Rust Core IPC 400 / unreachable
-    MANUAL_PROBE = "MANUAL_PROBE"                  # Proactive health check
+    SOCKET_RESET = "SOCKET_RESET"
+    NETWORK_RESTORED = "NETWORK_RESTORED"
+    TIMEOUT = "TIMEOUT"
+    DC_MIGRATE = "DC_MIGRATE"
+    FILE_REF_EXPIRED = "FILE_REF_EXPIRED"
+    FLOOD_WAIT = "FLOOD_WAIT"
+    SESSION_REVOKED = "SESSION_REVOKED"
+    RUST_IPC_ERROR = "RUST_IPC_ERROR"
+    MANUAL_PROBE = "MANUAL_PROBE"
 
 
 @dataclass(frozen=True)
@@ -47,7 +47,7 @@ class RecoveryScope:
     tenant_id: str = "default"
     account_id: str = "default"
     dc_id: int = 5
-    transport: str = "telethon"  # "telethon", "rust", "http"
+    transport: str = "telethon"
 
     def key(self) -> str:
         return f"{self.tenant_id}:{self.account_id}:{self.dc_id}:{self.transport}"
@@ -143,11 +143,10 @@ class AdaptiveConnectionRecoveryManager:
         """
         k = scope.key()
 
-        # 1. Check if scope is quarantined (auth revoked)
         if self.is_quarantined(scope):
             return ConnectionState.AUTH_REQUIRED
 
-        # 2. Check if Telegram server-side FloodWait cooldown is active
+        # rate limits aren't socket failures; hold in cooldown instead of reconnecting
         try:
             from app.services.rate_governor import rate_governor
             if rate_governor.is_client_cooling_down(client) if client else rate_governor.is_cooling_down:
@@ -160,7 +159,6 @@ class AdaptiveConnectionRecoveryManager:
         if time.monotonic() < self._degraded_until.get(k, 0.0):
             return ConnectionState.DEGRADED
 
-        # 3. Single-Flight Dispatch: Check if a recovery task is already running for this scope
         task_to_await = None
         async with self._lock:
             existing_task = self._in_flight_tasks.get(k)
@@ -198,7 +196,6 @@ class AdaptiveConnectionRecoveryManager:
     ) -> ConnectionState:
         k = scope.key()
         async with scope_lock:
-            # Determine if this scope is a foreign DC relative to client's primary session
             primary_dc = getattr(getattr(client, "session", None), "dc_id", None)
             is_foreign_dc = bool(
                 scope.dc_id is not None
@@ -207,7 +204,6 @@ class AdaptiveConnectionRecoveryManager:
                 and scope.transport == "telethon"
             )
 
-            # Re-check state once lock acquired (another task may have just resolved it)
             if not is_foreign_dc and client is not None and hasattr(client, "is_connected") and client.is_connected():
                 if verify_coro:
                     try:
@@ -232,7 +228,6 @@ class AdaptiveConnectionRecoveryManager:
                 self._attempt_counters[k] = attempts
                 logger.info(f"ACRM [{k}] Recovery attempt {attempts}/{max_attempts} (trigger: {reason})")
 
-                # Step A: Execute Transport Reconnect
                 reconnect_ok = False
                 try:
                     if on_reconnect_coro:
@@ -241,7 +236,6 @@ class AdaptiveConnectionRecoveryManager:
                             timeout=self.config.connection_timeout
                         )
                     elif is_foreign_dc:
-                        # Foreign DC recovery: Purge stale senders and re-borrow/export auth
                         from app.telegram_client import sender_pool
                         await sender_pool.purge_dc(scope.dc_id, client=client)
                         if client is not None:
@@ -278,7 +272,6 @@ class AdaptiveConnectionRecoveryManager:
                         return ConnectionState.COOLDOWN
                     logger.debug(f"ACRM [{k}] Reconnect step failed: {rec_err}")
 
-                # Step B: Verification
                 if reconnect_ok:
                     self.set_state(scope, ConnectionState.VERIFYING)
                     verify_ok = True
@@ -295,14 +288,12 @@ class AdaptiveConnectionRecoveryManager:
                         logger.info(f"ACRM [{k}] Connection successfully recovered and verified.")
                         return ConnectionState.CONNECTED
 
-                # Step C: Backoff with full randomized jitter before next attempt
                 if attempts < max_attempts:
                     self.set_state(scope, ConnectionState.BACKOFF)
                     backoff_delay = self.config.compute_backoff(attempts)
                     logger.info(f"ACRM [{k}] Backing off for {backoff_delay:.2f}s before next attempt...")
                     await asyncio.sleep(backoff_delay)
 
-            # All attempts exhausted
             self._degraded_until[k] = time.monotonic() + 30.0
             self.set_state(scope, ConnectionState.DEGRADED)
             logger.warning(f"ACRM [{k}] Recovery budget exhausted ({max_attempts} attempts). State marked DEGRADED (30s cooldown).")
@@ -312,12 +303,10 @@ class AdaptiveConnectionRecoveryManager:
         """Called by NetworkMonitor upon Linux Netlink link/route transition."""
         logger.info(f"ACRM: Network status notification: online={online} ({reason})")
         if not online:
-            # Mark all non-quarantined scopes as DEGRADED or BACKOFF
             for k in list(self._states.keys()):
                 if self._states[k] not in (ConnectionState.AUTH_REQUIRED, ConnectionState.COOLDOWN):
                     self._states[k] = ConnectionState.DEGRADED
         else:
-            # Clear any temporary network-drop cooldowns
             try:
                 from app.services.rate_governor import rate_governor
                 if "Worker failure" in getattr(rate_governor, "_cooldown_reason", ""):
@@ -325,7 +314,6 @@ class AdaptiveConnectionRecoveryManager:
             except Exception:
                 pass
 
-            # Resume recovering eligible scopes immediately without waiting for backoff timers
             self._degraded_until.clear()
             for k in list(self._states.keys()):
                 if self._states[k] in (ConnectionState.DEGRADED, ConnectionState.BACKOFF, ConnectionState.COOLDOWN):
@@ -333,5 +321,4 @@ class AdaptiveConnectionRecoveryManager:
                         self._states[k] = ConnectionState.RECOVERING
 
 
-# Global Singleton ACRM instance with Balanced Profile
 connection_recovery_manager = AdaptiveConnectionRecoveryManager()

@@ -1,8 +1,44 @@
+import json
+import logging
 import os
+import re
+import sqlite3
+import threading
 import time
 import uuid
 from collections import deque
-from typing import Any, Deque, Dict, List, Optional
+from pathlib import Path
+from typing import Any, Deque, Dict, List, Optional, Union
+
+logger = logging.getLogger("playback_diagnostics")
+
+_DEFAULT_MAX_PERSISTED_INCIDENTS = 200
+_SQLITE_TIMEOUT_SECONDS = 2.0
+_REDACT_RE = re.compile(
+    r"(https?://\S+|(?:token|playback_token|grant|cookie|authorization|session_string|auth_key)\s*[=:]\s*\S+)",
+    re.IGNORECASE,
+)
+
+
+def _resolve_db_path(explicit: Optional[Union[str, Path]] = None) -> Optional[Path]:
+    if explicit is not None:
+        return Path(explicit)
+    try:
+        from app import config as app_config
+
+        return Path(app_config.DB_PATH)
+    except Exception:
+        return None
+
+
+def _sanitize_note(note: Optional[str], max_len: int = 160) -> str:
+    if not note:
+        return ""
+    cleaned = _REDACT_RE.sub("[redacted]", str(note))
+    cleaned = " ".join(cleaned.split())
+    if ".session" in cleaned or "rust_session_" in cleaned:
+        return "[redacted]"
+    return cleaned[:max_len]
 
 
 def get_slow_threshold_ms() -> float:
@@ -23,14 +59,135 @@ class PlaybackDiagnosticsRecorder:
         max_sessions: int = 16,
         max_events_per_session: int = 120,
         max_incidents: int = 20,
+        db_path: Optional[Union[str, Path]] = None,
+        max_persisted_incidents: int = _DEFAULT_MAX_PERSISTED_INCIDENTS,
     ):
         self.max_sessions = max_sessions
         self.max_events_per_session = max_events_per_session
         self.max_incidents = max_incidents
+        self.max_persisted_incidents = max(1, int(max_persisted_incidents))
+        self._explicit_db_path: Optional[Path] = Path(db_path) if db_path is not None else None
+        self._db_lock = threading.Lock()
         self._sessions: Dict[str, Dict[str, Any]] = {}
         self._session_order: Deque[str] = deque()
         self._incidents: Deque[Dict[str, Any]] = deque(maxlen=max_incidents)
         self._latest_session_key: Optional[str] = None
+        self._load_persisted_incidents()
+
+    def _connect_db(self) -> Optional[sqlite3.Connection]:
+        db_path = _resolve_db_path(self._explicit_db_path)
+        if db_path is None:
+            return None
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(db_path), timeout=_SQLITE_TIMEOUT_SECONDS)
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS playback_diagnostic_incidents (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                incident_id TEXT UNIQUE NOT NULL,
+                trigger TEXT NOT NULL,
+                captured_at REAL NOT NULL,
+                session_key TEXT,
+                action TEXT,
+                duration_ms REAL,
+                note TEXT,
+                events_json TEXT NOT NULL
+            )
+            """
+        )
+        return conn
+
+    def _load_persisted_incidents(self) -> None:
+        if self.max_incidents <= 0:
+            return
+        conn: Optional[sqlite3.Connection] = None
+        try:
+            with self._db_lock:
+                conn = self._connect_db()
+                if conn is None:
+                    return
+                rows = conn.execute(
+                    """
+                    SELECT incident_id, trigger, captured_at, session_key, action, duration_ms, note, events_json
+                    FROM playback_diagnostic_incidents
+                    ORDER BY id DESC
+                    LIMIT ?
+                    """,
+                    (self.max_incidents,),
+                ).fetchall()
+            for row in reversed(rows):
+                try:
+                    events = json.loads(row[7]) if row[7] else []
+                    if not isinstance(events, list):
+                        events = []
+                except Exception:
+                    events = []
+                self._incidents.append(
+                    {
+                        "incident_id": row[0],
+                        "trigger": row[1],
+                        "captured_at": row[2],
+                        "session_key": row[3],
+                        "action": row[4],
+                        "duration_ms": row[5],
+                        "note": row[6],
+                        "events": events,
+                    }
+                )
+        except Exception as exc:
+            logger.debug("playback_diagnostics load skipped: %s", exc)
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+
+    def _persist_incident(self, incident: Dict[str, Any]) -> None:
+        conn: Optional[sqlite3.Connection] = None
+        try:
+            events_json = json.dumps(incident.get("events") or [], default=str)
+            with self._db_lock:
+                conn = self._connect_db()
+                if conn is None:
+                    return
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO playback_diagnostic_incidents
+                    (incident_id, trigger, captured_at, session_key, action, duration_ms, note, events_json)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        incident["incident_id"],
+                        incident["trigger"],
+                        incident["captured_at"],
+                        incident.get("session_key"),
+                        incident.get("action"),
+                        incident.get("duration_ms"),
+                        incident.get("note"),
+                        events_json,
+                    ),
+                )
+                conn.execute(
+                    """
+                    DELETE FROM playback_diagnostic_incidents
+                    WHERE id NOT IN (
+                        SELECT id FROM playback_diagnostic_incidents
+                        ORDER BY id DESC
+                        LIMIT ?
+                    )
+                    """,
+                    (self.max_persisted_incidents,),
+                )
+                conn.commit()
+        except Exception as exc:
+            logger.debug("playback_diagnostics persist skipped: %s", exc)
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
 
     @staticmethod
     def make_key(chat_id: Any, message_id: int, session_id: str = "default") -> str:
@@ -233,6 +390,16 @@ class PlaybackDiagnosticsRecorder:
             "events": list(sess["events"]),
         }
         self._incidents.append(incident)
+        self._persist_incident(incident)
+        logger.warning(
+            "playback_incident id=%s trigger=%s session=%s action=%s duration_ms=%s note=%s",
+            incident["incident_id"],
+            trigger,
+            key,
+            incident["action"] or "unknown",
+            incident["duration_ms"],
+            _sanitize_note(note),
+        )
         return incident
 
     def get_incidents(self, limit: int = 10) -> List[Dict[str, Any]]:

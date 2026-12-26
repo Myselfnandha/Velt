@@ -15,6 +15,7 @@ from telethon.tl.types import (
 )
 
 
+# stub matching telethons entity shape for utf-16 offset parsing tests
 class MessageEntityTextMention:
     """Minimal stand-in matching Telethon entity attributes expected by serialize_message."""
 
@@ -27,6 +28,7 @@ from app.routes.chats import ResolveChatRequest, resolve_or_join_chat
 from app.services.message_serializer import extract_entities, serialize_message
 
 
+# mimics telethons already-joined error so invite flows stay idempotent
 class UserAlreadyParticipantError(Exception):
     pass
 
@@ -86,6 +88,7 @@ def test_serialize_message_omits_entities_for_plain_or_mock_messages():
     assert extract_entities(mock_msg, "mock message") == []
 
 
+# tg links come in half a dozen shapes; already-joined invites shouldnt fail the call
 @pytest.mark.asyncio
 async def test_resolve_or_join_chat_handles_tg_links_message_ids_and_already_joined_invites():
     channel = Channel(

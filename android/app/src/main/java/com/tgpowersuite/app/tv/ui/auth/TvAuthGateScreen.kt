@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.google.zxing.BarcodeFormat
@@ -30,6 +31,8 @@ private enum class TvAuthStep { QR, PHONE, OTP, TWO_FACTOR }
 fun TvAuthGateScreen(
     gateState: GateState,
     sessionVm: MainSessionViewModel,
+    brandIconAlpha: Float = 1f,
+    onBrandIconPositioned: ((Rect) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val creds = TgPowerApp.instance.credentialStore
@@ -144,11 +147,11 @@ fun TvAuthGateScreen(
 
     TvAuthGateContent(
         phase = phase,
-        loadingMessage = if (gateState == GateState.Checking) "Initializing Velt..." else "Booting embedded Rust MTProto engine...",
+        loadingMessage = if (gateState == GateState.Checking) "Initializing TPot.G..." else "Booting embedded Rust MTProto engine...",
         apiIdText = apiIdText,
         apiHashText = apiHashText,
-        onApiIdChange = { apiIdText = it },
-        onApiHashChange = { apiHashText = it },
+        onApiIdChange = { apiIdText = it; errorMsg = null },
+        onApiHashChange = { apiHashText = it; errorMsg = null },
         onSaveApiCreds = {
             errorMsg = null
             val parsed = apiIdText.trim().toIntOrNull()
@@ -167,7 +170,7 @@ fun TvAuthGateScreen(
         qrStatus = qrStatus,
         onRefreshQr = { qrRefreshTrigger++ },
         phoneText = phoneText,
-        onPhoneChange = { phoneText = it },
+        onPhoneChange = { phoneText = it; errorMsg = null },
         onSendPhoneCode = {
             if (busy) return@TvAuthGateContent
             val phone = phoneText.trim()
@@ -260,7 +263,9 @@ fun TvAuthGateScreen(
         onSwitchToPhone = { errorMsg = null; authStep = TvAuthStep.PHONE },
         onRetry = { sessionVm.evaluateStartupGate() },
         busy = busy,
-        errorMsg = errorMsg,
+        errorMsg = if (gateState is GateState.Error) gateState.message else errorMsg,
+        brandIconAlpha = brandIconAlpha,
+        onBrandIconPositioned = onBrandIconPositioned,
     )
 }
 

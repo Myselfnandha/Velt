@@ -1,0 +1,4 @@
+timestamp_utc,elapsed_s,phase,last_action,pid,pss_mb,rss_mb,native_heap_mb,dalvik_heap_mb,threads,fds,crashes,anrs,playback_errors
+2026-12-25T16:27:43+00:00,3,exoplayer_soak,loop_restart,3569,168.5,317.8,27.8,12.5,54,0,0,0,0
+2026-12-25T16:28:10+00:00,30,exoplayer_soak,seek_fwd_30s,3569,168.1,317.5,28.0,11.9,55,0,0,0,0
+2026-12-25T16:28:40+00:00,60,exoplayer_soak,seek_rew_30s,3569,168.4,317.8,27.9,12.2,53,0,0,0,0

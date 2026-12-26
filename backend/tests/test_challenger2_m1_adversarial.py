@@ -1,4 +1,5 @@
 import asyncio
+import os
 import uuid
 import pytest
 from pathlib import Path
@@ -12,7 +13,7 @@ pytestmark = pytest.mark.playwright
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 FRONTEND_DIR = ROOT_DIR / "frontend"
-BASE_URL = "http://localhost:8088"
+BASE_URL = os.getenv("TPOTG_E2E_BASE_URL", "http://localhost:8088")
 
 async def _create_test_session():
     sm = get_sessionmaker()
@@ -105,7 +106,6 @@ def test_dock_breakpoint_boundary_1023_vs_1024(browser_context):
     assert data_1024["lRect"]["right"] <= data_1024["cRect"]["left"] + 2
     assert data_1024["cRect"]["right"] <= data_1024["rRect"]["left"] + 2
 
-    # Verify engineered dock close/open toggle round-trip via permanent dock toggle button
     page.click('button[aria-controls="telegram-chat-dock"]')
     page.wait_for_selector('button[aria-label="Open Channels & Chats Sidebar"]', timeout=3000)
     assert page.locator('aside#telegram-chat-dock').count() == 0
@@ -119,7 +119,6 @@ def test_dock_breakpoint_boundary_1023_vs_1024(browser_context):
     page.click('button[aria-controls="telegram-chat-dock"]')
     page.wait_for_selector('aside#telegram-chat-dock', timeout=3000)
 
-    # Verify Continue Watching dock uses the same toolbar close/open toggle without a side rail
     page.wait_for_selector('aside#continue-watching-dock', timeout=3000)
     page.click('button[aria-controls="continue-watching-dock"]')
     page.wait_for_selector('button[aria-label="Open Continue Watching"]', timeout=3000)
@@ -178,7 +177,6 @@ def test_element_hit_testing_checkbox_above_hover_overlay(browser_context):
     first_card.hover()
     page.wait_for_timeout(200)
 
-    # Standalone checkbox buttons must never overlay cards; the grid card itself acts as the checkbox in Selection Mode
     assert page.locator(".cinema-media-card button.backdrop-blur-md").count() == 0
 
     page.locator('button[aria-label="Show checkboxes for grid selection"]').click()

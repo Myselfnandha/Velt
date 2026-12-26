@@ -36,7 +36,6 @@ class TelegramAccountRepository(BaseRepository[TelegramAccount]):
         if role not in ("primary", "turbo"):
             raise ValueError(f"Invalid account role: {role}")
 
-        # Check global uniqueness of Telegram user ID
         existing_global = await self.get_by_telegram_user_id(telegram_user_id)
         if existing_global:
             if existing_global.owner_user_id != owner_user_id:
@@ -46,7 +45,6 @@ class TelegramAccountRepository(BaseRepository[TelegramAccount]):
             else:
                 return existing_global
 
-        # Enforce one primary account per owner
         if role == "primary":
             existing_primary = await self.get_primary_account(owner_user_id)
             if existing_primary:
@@ -118,12 +116,10 @@ class TelegramAccountRepository(BaseRepository[TelegramAccount]):
         return res.rowcount > 0
 
     async def set_primary(self, account_id: uuid.UUID, owner_user_id: uuid.UUID) -> bool:
-        # Check target account
         target = await self.get_scoped(account_id, owner_user_id)
         if not target:
             return False
         
-        # Demote existing primary account to turbo
         demote_stmt = (
             update(TelegramAccount)
             .where(
@@ -134,7 +130,6 @@ class TelegramAccountRepository(BaseRepository[TelegramAccount]):
         )
         await self.session.execute(demote_stmt)
 
-        # Promote target account to primary
         target.role = "primary"
         target.updated_at = utc_now()
         await self.session.flush()
@@ -165,7 +160,7 @@ class TelegramAccountRepository(BaseRepository[TelegramAccount]):
             await self.session.flush()
             return True
 
-        # Check if lease expired or already held by this instance (normalize SQLite naive datetimes)
+        # sqlite returns naive datetimes; normalize to utc before comparing expiry
         lease_exp = lease.expires_at
         if lease_exp is not None and lease_exp.tzinfo is None:
             lease_exp = lease_exp.replace(tzinfo=timezone.utc)

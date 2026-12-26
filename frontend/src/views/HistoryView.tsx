@@ -80,6 +80,7 @@ export const HistoryView: React.FC<{ isDocked?: boolean }> = ({ isDocked = false
   };
 
   useEffect(() => {
+    // defer initial fetch one tick so strict-mode double mount doesn't leave stale state
     let active = true;
     const timer = setTimeout(() => {
       if (active) {
@@ -455,7 +456,6 @@ export const HistoryView: React.FC<{ isDocked?: boolean }> = ({ isDocked = false
 
   return (
     <div className="w-full px-4 sm:px-6 lg:px-8 xl:px-10 py-6 space-y-6 animate-in fade-in duration-300">
-      {/* Top Bar */}
       <div className="p-5 rounded-2xl border border-border/60 bg-card/85 shadow-sm space-y-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -533,7 +533,6 @@ export const HistoryView: React.FC<{ isDocked?: boolean }> = ({ isDocked = false
           </div>
         </div>
 
-        {/* Filter, Sort, and Search Bar */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2 border-t border-border/40">
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
             {(
@@ -560,7 +559,6 @@ export const HistoryView: React.FC<{ isDocked?: boolean }> = ({ isDocked = false
           </div>
 
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-            {/* Sort Dropdown */}
             <div className="flex items-center gap-1.5 px-2.5 h-8 rounded-lg border border-border bg-background text-xs">
               <ArrowDownUp className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
               <InlineSelect
@@ -589,7 +587,6 @@ export const HistoryView: React.FC<{ isDocked?: boolean }> = ({ isDocked = false
         </div>
       </div>
 
-      {/* ReUI DataGrid Container */}
       <div className="rounded-2xl border border-border/70 bg-card/95 overflow-hidden shadow-sm">
         {loadError ? (
           <div className="p-8 text-center space-y-3">

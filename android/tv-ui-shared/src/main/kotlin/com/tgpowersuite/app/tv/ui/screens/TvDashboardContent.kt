@@ -2,9 +2,11 @@ package com.tgpowersuite.app.tv.ui.screens
 
 import com.tgpowersuite.app.tv.ui.components.TvSidePanel
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,12 +24,16 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,6 +46,7 @@ import com.tgpowersuite.app.tv.ui.components.TvFocusPill
 import com.tgpowersuite.app.tv.ui.components.TvPrimaryButton
 import com.tgpowersuite.app.tv.ui.components.TvSecondaryButton
 import com.tgpowersuite.app.tv.ui.components.TvSurfaceCard
+import com.tgpowersuite.app.tv.ui.components.requestFocusWithRetry
 import com.tgpowersuite.app.tv.ui.models.TvDetectionItem
 import com.tgpowersuite.app.tv.ui.models.TvFormatters
 import com.tgpowersuite.app.tv.ui.models.TvWatchlistItem
@@ -67,7 +74,8 @@ fun TvDashboardContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(p.bgSurface.copy(alpha = 0.85f))
-                .padding(horizontal = TvTokens.ScreenPadding, vertical = 10.dp),
+                .padding(horizontal = TvTokens.ScreenPadding, vertical = 10.dp)
+                .focusGroup(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -95,8 +103,17 @@ private fun SnifferTabContent(
     val p = LocalTPotPalette.current
     var keywordInput by remember { mutableStateOf("") }
     var showTrackDialog by remember { mutableStateOf(false) }
+    val scanFocus = remember { FocusRequester() }
 
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxSize()) {
+    LaunchedEffect(Unit) {
+        requestFocusWithRetry(scanFocus)
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.fillMaxSize().focusGroup(),
+    ) {
         item {
             TvSurfaceCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -109,7 +126,7 @@ private fun SnifferTabContent(
                             Text("Scan channels for new episodes", color = p.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                             TvBadge("Listening", p.accentDim, p.accentBright)
                         }
-                        TvPrimaryButton(label = "Scan Now", icon = Icons.Rounded.Refresh, onClick = onScanSniffer, compact = true)
+                        TvPrimaryButton(label = "Scan Now", icon = Icons.Rounded.Refresh, onClick = onScanSniffer, modifier = Modifier.focusRequester(scanFocus), compact = true)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         TvDpadTextField(value = keywordInput, onValueChange = { keywordInput = it }, label = "Add watched @channel or show keyword", modifier = Modifier.weight(1f))

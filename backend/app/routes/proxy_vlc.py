@@ -148,6 +148,7 @@ def _write_private_vlc_playlist(entries: list[tuple[str, str, int]]) -> str:
         if resume_sec > 2:
             lines.append(f"#EXTVLCOPT:start-time={int(resume_sec)}")
         lines.append(stream_url)
+    # 0600 temp playlist keeps playback tokens out of ps/cmdline arguments
     with tempfile.NamedTemporaryFile(
         prefix="tpotg_vlc_",
         suffix=".m3u",
@@ -204,6 +205,7 @@ def _resolve_vlc_resume_seconds(
     raw_pct = prog.get("percent", 0.0) if prog else 0.0
     prog_pct = float(raw_pct) if isinstance(raw_pct, (int, float)) else 0.0
 
+    # treat near-eof items as finished so replaying starts from 0 instead of credits
     near_eof = (eff_dur > 300 and start_sec >= (eff_dur - 90)) or (0 < eff_dur <= 300 and start_sec >= (eff_dur - 15))
     is_finished = bool(prog.get("finished", False)) if prog else False
     if is_finished or prog_pct >= 98.0 or near_eof:
@@ -428,7 +430,6 @@ async def _wait_and_notify_vlc_exit(
                             playback_tracker.register_playback_session(target[0], target[1], session_id, user_id=user_id)
                         touched_targets.add(target)
 
-                        # Switching playlist item in batch VLC -> flush prior episode first
                         if active_target and target != active_target and active_target in last_samples:
                             await _persist_vlc_sample(
                                 active_target,
@@ -455,7 +456,6 @@ async def _wait_and_notify_vlc_exit(
                                 except Exception:
                                     pass
 
-                            # Restore last confirmed timestamp after VLC initializes the media
                             desired_resume = int(resume_targets.get(target, 0) or 0)
                             if desired_resume > 2 and target not in restored_targets:
                                 if abs(pos_sec - desired_resume) <= 4.0:
@@ -525,7 +525,6 @@ async def _wait_and_notify_vlc_exit(
                             await _emit_continue_watching_update(target[0], target[1], user_id=user_id)
                             last_emit_at = now_t
                         else:
-                            # Buffering / opening / transient state: preserve last confirmed timestamp
                             last_states[target] = state
                     except (httpx.HTTPError, ValueError, OSError):
                         continue

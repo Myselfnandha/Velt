@@ -11,7 +11,6 @@ from dotenv import load_dotenv
 logger = logging.getLogger("config")
 _ENV_FILE_LOCK = threading.Lock()
 
-# Base paths (supports PyInstaller frozen bundles and read-only system installs)
 IS_FROZEN = bool(getattr(sys, "frozen", False))
 if IS_FROZEN:
     BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
@@ -25,10 +24,9 @@ else:
 
 
 def _resolve_user_data_root() -> Path:
-    explicit = os.getenv("tpot.g_DATA_DIR", "").strip()
+    explicit = os.getenv("TPOTG_DATA_DIR", "").strip() or os.getenv("tpot.g_DATA_DIR", "").strip()
     if explicit:
         return Path(explicit).expanduser().resolve()
-    # Keep local git checkout / writable dev workspace backward compatible
     if not IS_FROZEN and os.access(BACKEND_DIR, os.W_OK):
         return BACKEND_DIR
     if sys.platform == "win32":
@@ -43,7 +41,6 @@ def _resolve_user_data_root() -> Path:
 
 USER_DATA_ROOT = _resolve_user_data_root()
 
-# Load environment variables
 ENV_FILE = USER_DATA_ROOT / ".env"
 if not ENV_FILE.exists():
     ENV_FILE = ROOT_DIR / ".env"
@@ -55,7 +52,6 @@ load_dotenv(BACKEND_DIR / ".env")
 load_dotenv(ROOT_DIR / ".env")
 load_dotenv("/etc/secrets/.env")
 
-# Directories (all mutable state in writable USER_DATA_ROOT)
 TEMP_UPLOAD_DIR = USER_DATA_ROOT / "temp_uploads"
 SESSION_DIR = USER_DATA_ROOT / "sessions"
 DATA_DIR = USER_DATA_ROOT / "data"
@@ -65,7 +61,6 @@ ASSETS_DIR = ROOT_DIR / "assets"
 if not ASSETS_DIR.exists():
     ASSETS_DIR = BACKEND_DIR / "assets"
 
-# Ensure runtime directories exist
 TEMP_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 SESSION_DIR.mkdir(parents=True, exist_ok=True)
 try:
@@ -90,16 +85,14 @@ except Exception:
     pass
 DOWNLOADS_DIR.mkdir(parents=True, exist_ok=True)
 
-# Point system temporary file directory to local workspace NVMe storage outside tests (prevents /tmp 7.5GB RAM exhaustion)
+# leave pytest temp dirs alone so test fixtures don't pollute temp_uploads
 if not os.getenv("TG_TEST_MODE") and "pytest" not in sys.modules:
     tempfile.tempdir = str(TEMP_UPLOAD_DIR)
 
-# Database
 DB_PATH = DATA_DIR / "history.db"
 SUITE_DB_PATH = DATA_DIR / "tg_power_suite.db"
 DISPATCH_PACING_SECS = float(os.getenv("DISPATCH_PACING_SECS", "1.5"))
 
-# Telegram API Config
 API_ID_RAW = os.getenv("TG_API_ID", os.getenv("API_ID", "0"))
 try:
     API_ID = int(API_ID_RAW) if API_ID_RAW.strip() else 0
@@ -109,9 +102,6 @@ except ValueError:
 API_HASH = os.getenv("TG_API_HASH", os.getenv("API_HASH", "")).strip()
 PHONE_NUMBER = os.getenv("TG_PHONE", os.getenv("PHONE_NUMBER", "")).strip()
 BOT_TOKEN = os.getenv("TG_BOT_TOKEN", os.getenv("BOT_TOKEN", "")).strip()
-# Canonical primary session name is 'tg_suite_user_session'.
-# Supported override: TG_SESSION_NAME in environment.
-# Legacy fallback: 'tg_uploader' if legacy session file exists and canonical does not.
 _env_session_name = os.getenv("TG_SESSION_NAME", "").strip()
 if _env_session_name:
     SESSION_NAME = _env_session_name
@@ -130,7 +120,6 @@ SESSION_FILE_PATH_2 = SESSION_DIR / SESSION_NAME_2
 SESSION_STRING_2 = os.getenv("TG_SESSION_STRING_2", "").strip()
 ENABLE_MULTI_ACCOUNT_TURBO = os.getenv("ENABLE_MULTI_ACCOUNT_TURBO", "true").lower() in ("1", "true", "yes", "on")
 
-# TPot.G v3.0 Feature Flags (default false for 100% v2.0.0 backward compatibility; Adaptive Multi-Turbo defaults true)
 MULTI_TENANT_ENABLED = os.getenv("MULTI_TENANT_ENABLED", "false").lower() in ("1", "true", "yes")
 SESSION_VAULT_ENABLED = os.getenv("SESSION_VAULT_ENABLED", "false").lower() in ("1", "true", "yes")
 DEVICE_VERIFICATION_REQUIRED = os.getenv("DEVICE_VERIFICATION_REQUIRED", "false").lower() in ("1", "true", "yes")
@@ -138,7 +127,6 @@ MULTI_TENANT_STREAMING_ENABLED = os.getenv("MULTI_TENANT_STREAMING_ENABLED", "fa
 ADAPTIVE_MULTI_TURBO_ENABLED = os.getenv("ADAPTIVE_MULTI_TURBO_ENABLED", "true").lower() in ("1", "true", "yes", "on")
 RUST_MULTI_TENANT_ENABLED = os.getenv("RUST_MULTI_TENANT_ENABLED", "false").lower() in ("1", "true", "yes")
 
-# Resource Profile: "local", "render_free", or "production"
 DEPLOYMENT_PROFILE = os.getenv("DEPLOYMENT_PROFILE", "local").lower()
 if DEPLOYMENT_PROFILE == "render_free":
     DEFAULT_MAX_ACCOUNTS_PER_USER = 2
@@ -148,7 +136,7 @@ elif DEPLOYMENT_PROFILE == "production":
     DEFAULT_MAX_ACCOUNTS_PER_USER = 3
     DEFAULT_MAX_CONCURRENT_STREAMS = 6
     DEFAULT_BUFFER_CAPACITY_MB = 64
-else:  # "local"
+else:
     DEFAULT_MAX_ACCOUNTS_PER_USER = 3
     DEFAULT_MAX_CONCURRENT_STREAMS = 4
     DEFAULT_BUFFER_CAPACITY_MB = 32
@@ -179,6 +167,7 @@ def get_env_dict() -> Dict[str, str]:
 
 
 def _atomic_write_lines(target: Path, lines: List[str]) -> None:
+    # write to temp file + os.replace so a crash never leaves a truncated .env
     target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.tmp.", dir=str(target.parent))
     tmp_path = Path(tmp_name)
@@ -201,7 +190,6 @@ def save_env_dict(updates: Dict[str, Any]) -> None:
     if not updates:
         return
 
-    # Security: validate env keys, strip newlines/NULs, and never persist session strings
     filtered_updates: Dict[str, str] = {}
     for raw_k, raw_v in updates.items():
         k_str = str(raw_k).strip()
@@ -329,6 +317,7 @@ def open_resilient_sqlite_session(session_path: Union[Path, str]):
 
     class _ResilientSQLiteSession(SQLiteSession):
         def _cursor(self):
+            # wal + generous busy_timeout avoid locking when sync and stream share a session
             if self._conn is None:
                 self._conn = sqlite3.connect(
                     self.filename,
@@ -421,7 +410,6 @@ def migrate_and_purge_env_sessions() -> None:
 
     _purge_keys_from_env_files({"TG_SESSION_STRING", "SESSION_STRING", "TG_SESSION_STRING_2", "SESSION_STRING_2"})
 
-    # Ensure all session files (Telethon & Rust, including WAL/SHM/journal sidecars) have 0600 permissions
     for sf in SESSION_DIR.glob("*.session*"):
         try:
             os.chmod(sf, 0o600)
@@ -468,7 +456,6 @@ def hydrate_config_from_db() -> None:
         logger.warning(f"Config DB hydration notice: {e}")
 
 
-# Auto-execute migration of legacy plaintext session strings
 try:
     migrate_and_purge_env_sessions()
 except Exception:
@@ -492,17 +479,11 @@ def update_relay_channel_id_in_env(channel_id: int) -> None:
         logger.warning(f"Failed to persist STREAMING_RELAY_CHANNEL_ID in DB: {e}")
 
 
-
-
-# Upload Thresholds & Chunking
-# 2 GB hard limit for Telegram MTProto
-MAX_TELEGRAM_FILE_SIZE = 2 * 1024 * 1024 * 1024  # 2,147,483,648 bytes
-# 1.9 GB split threshold for safety margin
+MAX_TELEGRAM_FILE_SIZE = 2 * 1024 * 1024 * 1024
 SPLIT_THRESHOLD = int(os.getenv("SPLIT_THRESHOLD_BYTES", str(int(1.9 * 1024 * 1024 * 1024))))
 STREAM_THRESHOLD = int(os.getenv("STREAM_THRESHOLD_BYTES", str(500 * 1024 * 1024)))
-CHUNK_READ_SIZE = 4 * 1024 * 1024  # 4 MB
+CHUNK_READ_SIZE = 4 * 1024 * 1024
 
-# Proxy & Downloader Settings
 PROXY_HOST = os.getenv("PROXY_HOST", "127.0.0.1")
 PROXY_PORT = int(os.getenv("PROXY_PORT", "8088"))
 MIN_FILE_SIZE_MB = int(os.getenv("MIN_FILE_SIZE_MB", "50"))
@@ -515,7 +496,13 @@ PREFERRED_MANAGER = os.getenv("PREFERRED_MANAGER", "auto").strip().lower()
 ENABLE_NOTIFICATIONS = os.getenv("ENABLE_NOTIFICATIONS", "true").strip().lower() in ("true", "1", "yes", "on")
 NOTIFICATION_MODE = os.getenv("NOTIFICATION_MODE", "downloads_only").strip().lower()
 
-# Application Version & Auto-Update Config
+TMDB_API_KEY = os.getenv("TMDB_API_KEY", "").strip()
+MDBLIST_API_KEY = os.getenv("MDBLIST_API_KEY", "").strip()
+OMDB_API_KEY = os.getenv("OMDB_API_KEY", "").strip()
+RELEASE_DEFAULT_REGION = os.getenv("RELEASE_DEFAULT_REGION", "IN").strip().upper() or "IN"
+RELEASE_DEFAULT_LANGS = os.getenv("RELEASE_DEFAULT_LANGS", "ta,en,hi,te,ml").strip()
+RELEASE_POLL_INTERVAL_SECS = int(os.getenv("RELEASE_POLL_INTERVAL_SECS", "21600"))
+
 def _read_version_file() -> str:
     try:
         ver_path = ROOT_DIR / "VERSION"
@@ -550,16 +537,14 @@ def _read_app_version() -> str:
 
 
 APP_VERSION = os.getenv("TPOTG_VERSION", _read_app_version())
-GITHUB_REPO = "Myselfnandha/Velt"
+GITHUB_REPO = "Myselfnandha/TPot.G"
 
-# Server Config
 HOST = os.getenv("HOST", "127.0.0.1")
 BEHIND_REVERSE_PROXY = os.getenv("BEHIND_REVERSE_PROXY", "false").lower() in ("1", "true", "yes")
 ALLOWED_HOSTS = [h.strip().lower() for h in os.getenv("ALLOWED_HOSTS", "").split(",") if h.strip()]
 PORT = int(os.getenv("PORT", "8088"))
 SECRET_KEY = os.getenv("SECRET_KEY", "tg-power-suite-secret-key")
 
-# Dynamically gather allowed origins from environment and cloud deployment
 _env_origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
 _render_url = os.getenv("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
 _render_host = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()

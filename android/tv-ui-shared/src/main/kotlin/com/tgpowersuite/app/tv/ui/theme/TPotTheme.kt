@@ -15,31 +15,40 @@ enum class TPotThemeMode(
     val displayName: String,
     val subtitle: String,
 ) {
-    CYBER_EMERALD(
-        key = "cyber_emerald",
-        displayName = "Cyber Emerald",
-        subtitle = "Deep obsidian canvas · Emerald & teal accents",
+    ONYX_DARK(
+        key = "onyx_dark",
+        displayName = "Onyx Dark",
+        subtitle = "Monochrome Slate",
     ),
-    CRIMSON_NEON(
-        key = "crimson_neon",
-        displayName = "Crimson Neon",
-        subtitle = "Obsidian plum canvas · Neon crimson & sky",
-    ),
-    DARK(
-        key = "midnight_obsidian",
-        displayName = "Dark",
-        subtitle = "Pure carbon canvas · Sky & emerald accents",
-    ),
-    LIGHT(
-        key = "clean_daylight",
-        displayName = "Light",
-        subtitle = "High-clarity slate · Emerald & sky accents",
+    MIDNIGHT_EMERALD(
+        key = "midnight_emerald",
+        displayName = "Midnight Emerald",
+        subtitle = "Cyber Core Glow",
     );
 
     companion object {
-        fun fromKey(key: String?): TPotThemeMode = when (key) {
-            "pure_amoled" -> DARK
-            else -> entries.firstOrNull { it.key == key } ?: CYBER_EMERALD
+        val CYBER_EMERALD: TPotThemeMode = MIDNIGHT_EMERALD
+        val TEAL_LIBRARY: TPotThemeMode = MIDNIGHT_EMERALD
+        val DARK: TPotThemeMode = ONYX_DARK
+        val PURE_BLACK: TPotThemeMode = ONYX_DARK
+        val CRIMSON_NEON: TPotThemeMode = ONYX_DARK
+        val LIGHT: TPotThemeMode = ONYX_DARK
+
+        fun fromKey(key: String?): TPotThemeMode = when (key?.trim()?.lowercase()) {
+            "onyx_dark",
+            "midnight_obsidian",
+            "pure_amoled",
+            "pure_black",
+            "dark",
+            "crimson_neon",
+            "clean_daylight",
+            "light",
+            -> ONYX_DARK
+            "midnight_emerald",
+            "cyber_emerald",
+            "teal_library",
+            -> MIDNIGHT_EMERALD
+            else -> MIDNIGHT_EMERALD
         }
     }
 }
@@ -65,11 +74,31 @@ data class TPotPalette(
     val ambientGlowSecondary: Color,
 )
 
-private val CyberEmeraldPalette = TPotPalette(
+private val OnyxDarkPalette = TPotPalette(
     isDark = true,
-    bgRoot = Color(0xFF081012),
-    bgSurface = Color(0xFF101D20),
-    bgSurfaceAlt = Color(0xFF17282B),
+    bgRoot = Color(0xFF090A0C),
+    bgSurface = Color(0xFF14161A),
+    bgSurfaceAlt = Color(0xFF1E2228),
+    borderSubtle = Color(0x26FFFFFF),
+    accent = Color(0xFFE2E8F0),
+    accentBright = Color(0xFFFFFFFF),
+    accentDim = Color(0xFF272C35),
+    accentBlue = Color(0xFF94A3B8),
+    accentAmber = Color(0xFFF59E0B),
+    danger = Color(0xFFEF4444),
+    textPrimary = Color(0xFFF8FAFC),
+    textSecondary = Color(0xFF94A3B8),
+    textMuted = Color(0xFF8A97A8),
+    onAccent = Color(0xFF090A0C),
+    ambientGlow = Color(0x1494A3B8),
+    ambientGlowSecondary = Color(0x0A475569),
+)
+
+private val MidnightEmeraldPalette = TPotPalette(
+    isDark = true,
+    bgRoot = Color(0xFF060E10),
+    bgSurface = Color(0xFF0E1A1D),
+    bgSurfaceAlt = Color(0xFF152529),
     borderSubtle = Color(0x4D1E4D48),
     accent = Color(0xFF21C8AB),
     accentBright = Color(0xFF65EBD4),
@@ -79,77 +108,15 @@ private val CyberEmeraldPalette = TPotPalette(
     danger = Color(0xFFEF4444),
     textPrimary = Color(0xFFF1FAF6),
     textSecondary = Color(0xFFA1BAC0),
-    textMuted = Color(0xFF6B858D),
-    onAccent = Color(0xFF081012),
-    ambientGlow = Color(0x1F10B981),
-    ambientGlowSecondary = Color(0x0D06B6D4),
-)
-
-private val CrimsonNeonPalette = TPotPalette(
-    isDark = true,
-    bgRoot = Color(0xFF0D060D),
-    bgSurface = Color(0xD9160C16),
-    bgSurfaceAlt = Color(0xFF1F121F),
-    borderSubtle = Color(0x526A2B2E),
-    accent = Color(0xFFF43F5E),
-    accentBright = Color(0xFFFB7185),
-    accentDim = Color(0xFF3D111C),
-    accentBlue = Color(0xFF38BDF8),
-    accentAmber = Color(0xFFF59E0B),
-    danger = Color(0xFFEF4444),
-    textPrimary = Color(0xFFFAF5F8),
-    textSecondary = Color(0xFFBBA8B5),
-    textMuted = Color(0xFF7D6B78),
-    onAccent = Color(0xFFFAF5F8),
-    ambientGlow = Color(0x1FF43F5E),
-    ambientGlowSecondary = Color(0x0DA855F7),
-)
-
-private val DarkPalette = TPotPalette(
-    isDark = true,
-    bgRoot = Color(0xFF0A0A0B),
-    bgSurface = Color(0xFF17171A),
-    bgSurfaceAlt = Color(0xFF262629),
-    borderSubtle = Color(0x1AFFFFFF),
-    accent = Color(0xFF21C8AB),
-    accentBright = Color(0xFF65EBD4),
-    accentDim = Color(0xFF0B2E26),
-    accentBlue = Color(0xFF38BDF8),
-    accentAmber = Color(0xFFF59E0B),
-    danger = Color(0xFFEF4444),
-    textPrimary = Color(0xFFFAFAFA),
-    textSecondary = Color(0xFFB4B4BA),
-    textMuted = Color(0xFF71717A),
-    onAccent = Color(0xFF09090B),
-    ambientGlow = Color(0x1438BDF8),
-    ambientGlowSecondary = Color(0x0A10B981),
-)
-
-private val LightPalette = TPotPalette(
-    isDark = false,
-    bgRoot = Color(0xFFFFFFFF),
-    bgSurface = Color(0xFFFFFFFF),
-    bgSurfaceAlt = Color(0xFFF4F4F5),
-    borderSubtle = Color(0xFFE4E4E7),
-    accent = Color(0xFF21C8AB),
-    accentBright = Color(0xFF059669),
-    accentDim = Color(0xFFD1FAE5),
-    accentBlue = Color(0xFF0284C7),
-    accentAmber = Color(0xFFD97706),
-    danger = Color(0xFFDC2626),
-    textPrimary = Color(0xFF09090B),
-    textSecondary = Color(0xFF71717A),
-    textMuted = Color(0xFFA1A1AA),
-    onAccent = Color(0xFFFFFFFF),
-    ambientGlow = Color(0x1010B981),
-    ambientGlowSecondary = Color(0x080EA5E9),
+    textMuted = Color(0xFF88A3AB),
+    onAccent = Color(0xFF060E10),
+    ambientGlow = Color(0x2410B981),
+    ambientGlowSecondary = Color(0x1006B6D4),
 )
 
 fun paletteFor(mode: TPotThemeMode): TPotPalette = when (mode) {
-    TPotThemeMode.CYBER_EMERALD -> CyberEmeraldPalette
-    TPotThemeMode.CRIMSON_NEON -> CrimsonNeonPalette
-    TPotThemeMode.DARK -> DarkPalette
-    TPotThemeMode.LIGHT -> LightPalette
+    TPotThemeMode.ONYX_DARK -> OnyxDarkPalette
+    TPotThemeMode.MIDNIGHT_EMERALD -> MidnightEmeraldPalette
 }
 
 fun isDaytimeNow(hourOfDay: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)): Boolean =
@@ -163,11 +130,11 @@ fun resolveAdaptiveTheme(
     isDay: Boolean = isDaytimeNow(),
 ): TPotThemeMode = if (autoEnabled) (if (isDay) dayTheme else nightTheme) else manualTheme
 
-val LocalTPotPalette = staticCompositionLocalOf { CyberEmeraldPalette }
+val LocalTPotPalette = staticCompositionLocalOf { MidnightEmeraldPalette }
 
 @Composable
 fun TPotTheme(
-    mode: TPotThemeMode = TPotThemeMode.CYBER_EMERALD,
+    mode: TPotThemeMode = TPotThemeMode.MIDNIGHT_EMERALD,
     content: @Composable () -> Unit,
 ) {
     val palette = paletteFor(mode)

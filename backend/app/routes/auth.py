@@ -20,12 +20,10 @@ logger = logging.getLogger("auth_route")
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
-# In-memory IP tracking to prevent brute-force / dictionary / credential-stuffing attacks
 _failed_attempts: dict[str, list[float]] = {}
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_WINDOW_SECS = 60.0
 
-# Short-lived one-time pairing codes for explicit LAN client pairing
 _lan_pair_codes: dict[str, float] = {}
 LAN_PAIR_TTL_SECS = 300.0
 
@@ -48,6 +46,7 @@ def _set_app_auth_cookie(
     cookie_name: str = "tg_api_token",
     max_age: int = 31536000,
 ) -> None:
+    # only trust x-forwarded-proto indirectly for cookie secure flag; pairing still enforces loopback
     is_https = (
         request.url.scheme == "https"
         or request.headers.get("x-forwarded-proto", "").lower() == "https"
@@ -122,6 +121,7 @@ async def pair_lan_device(body: LanPairRequest, request: Request, response: Resp
 
     submitted = (body.code or "").strip()
     matched_code = None
+    # constant-time compare + small delay to blunt 6-digit brute forcing
     for candidate in list(_lan_pair_codes.keys()):
         if hmac.compare_digest(submitted, candidate):
             matched_code = candidate
@@ -258,7 +258,6 @@ async def check_auth(request: Request):
         from app.auth import is_authenticated, is_loopback_request
         from app.config import MULTI_TENANT_ENABLED
 
-        # 1. Check for authenticated v3 multi-tenant principal
         raw_v3_token = None
         auth_header = request.headers.get("Authorization", "")
         if auth_header.startswith("Bearer "):
@@ -299,17 +298,28 @@ async def check_auth(request: Request):
                 else:
                     return AuthStatus(authenticated=False)
 
-        # 2. If not a v3 principal, enforce zero-trust for unauthenticated remote visitors
         is_loopback = is_loopback_request(request)
         must_auth = not is_loopback or MULTI_TENANT_ENABLED
         if must_auth and not is_authenticated(request):
             return AuthStatus(authenticated=False)
 
-        # 3. Local loopback / legacy authenticated single-user fallback
         from app.config import PHONE_NUMBER
         is_auth = await TelegramClientManager.is_authorized()
         if not is_auth:
-            return AuthStatus(authenticated=False, phone=PHONE_NUMBER if PHONE_NUMBER else None)
+            rust_has_accounts = False
+            try:
+                from app.services.rust_bridge import rust_bridge
+                health = await rust_bridge.get_status()
+                if isinstance(health, dict):
+                    rust_has_accounts = int(health.get("active_accounts", 0)) > 0
+            except Exception:
+                pass
+            return AuthStatus(
+                authenticated=False,
+                phone=PHONE_NUMBER if PHONE_NUMBER else None,
+                relogin_required=rust_has_accounts,
+                error=None if rust_has_accounts else "No active Telegram session found",
+            )
 
         info = await TelegramClientManager.get_me_info()
         if info:
@@ -545,7 +555,6 @@ async def logout_secondary():
     return await TelegramClientManager.logout_secondary()
 
 
-# Multi-account turbo slot management
 @router.get("/turbo/accounts", dependencies=[Depends(verify_admin_auth)])
 async def list_turbo_accounts():
     accounts = await TelegramClientManager.get_all_logged_in_accounts()

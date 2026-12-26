@@ -31,6 +31,7 @@ def _get_history_pool() -> Tuple[AsyncEngine, async_sessionmaker[AsyncSession]]:
     If a test overrides app_config.DB_PATH away from the startup default,
     returns a cached SQLAlchemy pool for that test DB path.
     """
+    # tests can swap app_config.DB_PATH at runtime; give each override its own cached pool
     current_path = str(Path(app_config.DB_PATH).resolve())
     if current_path == _DEFAULT_DB_PATH:
         return get_engine(), get_sessionmaker()
@@ -196,6 +197,7 @@ async def get_cinema_cached_videos_db(
         _, session_maker = _get_history_pool()
         async with session_maker() as session:
             row = await session.get(CinemaVideosCache, (uid, aid, str(chat_id)))
+            # fall back to default account scope when a specific account hasn't cached yet
             if row is None and aid != "default":
                 row = await session.get(CinemaVideosCache, (uid, "default", str(chat_id)))
             if row is not None:

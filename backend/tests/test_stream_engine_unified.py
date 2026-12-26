@@ -29,16 +29,18 @@ async def test_unified_stream_2tier_hybrid_cache_hit():
     client.is_connected = MagicMock(return_value=True)
 
     chunks = []
-    async for chunk in engine.stream_media(
-        client=client,
-        chat_id=test_cid,
-        message_id=msg_id,
-        start=0,
-        length=chunk_size,
-        file_size=100 * 1024 * 1024,
-        clean_name="test_unified_hit"
-    ):
-        chunks.append(chunk)
+    with patch.object(TelegramClientManager, "get_active_streaming_clients", AsyncMock(return_value=[client])), \
+         patch.object(TelegramClientManager, "get_relay_channel_id", return_value=None):
+        async for chunk in engine.stream_media(
+            client=client,
+            chat_id=test_cid,
+            message_id=msg_id,
+            start=0,
+            length=chunk_size,
+            file_size=100 * 1024 * 1024,
+            clean_name="test_unified_hit"
+        ):
+            chunks.append(chunk)
 
     assembled = b"".join(chunks)
     assert len(assembled) == chunk_size
@@ -62,16 +64,18 @@ async def test_dual_anchor_prefetch_execution():
     client.is_connected = MagicMock(return_value=True)
 
     chunks = []
-    async for c in engine.stream_media(
-        client=client,
-        chat_id=test_cid,
-        message_id=msg_id,
-        start=0,
-        length=chunk_size,
-        file_size=file_size,
-        clean_name="test_anchor"
-    ):
-        chunks.append(c)
+    with patch.object(TelegramClientManager, "get_active_streaming_clients", AsyncMock(return_value=[client])), \
+         patch.object(TelegramClientManager, "get_relay_channel_id", return_value=None):
+        async for c in engine.stream_media(
+            client=client,
+            chat_id=test_cid,
+            message_id=msg_id,
+            start=0,
+            length=chunk_size,
+            file_size=file_size,
+            clean_name="test_anchor"
+        ):
+            chunks.append(c)
 
     assert len(chunks) >= 1
     assert b"".join(chunks) == chunk_data

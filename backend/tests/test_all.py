@@ -26,7 +26,6 @@ def _make_clear_request() -> StarletteRequest:
 @pytest.mark.asyncio
 async def test_file_detector():
     with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as f:
-        # Write minimal JPEG magic header
         f.write(b"\xFF\xD8\xFF\xE0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00")
         f_path = Path(f.name)
 
@@ -46,21 +45,18 @@ async def test_file_detector():
 @pytest.mark.asyncio
 async def test_file_splitter():
     with tempfile.NamedTemporaryFile(suffix=".bin", delete=False) as f:
-        # Write 5 MB of dummy data
         f.write(b"A" * (5 * 1024 * 1024))
         f_path = Path(f.name)
 
     try:
-        # Split into 2 MB chunks
         part_size = 2 * 1024 * 1024
         parts = await split_large_file(f_path, part_size=part_size)
         
         assert len(parts) == 3
         assert parts[0].stat().st_size == part_size
         assert parts[1].stat().st_size == part_size
-        assert parts[2].stat().st_size == 1 * 1024 * 1024  # remainder
+        assert parts[2].stat().st_size == 1 * 1024 * 1024
 
-        # Test cleanup
         cleanup_files(parts)
         for p in parts:
             assert not p.exists()
@@ -89,7 +85,6 @@ async def test_queue_manager_lifecycle():
         assert qm.get_task("test_task_1") is not None
         assert item.status == UploadStatus.QUEUED
 
-        # Test pause / resume
         item.status = UploadStatus.UPLOADING
         assert qm.pause_task("test_task_1") is True
         assert item.status == UploadStatus.PAUSED
@@ -97,7 +92,6 @@ async def test_queue_manager_lifecycle():
         assert qm.resume_task("test_task_1") is True
         assert item.status == UploadStatus.UPLOADING
 
-        # Test cancel
         assert qm.cancel_task("test_task_1") is True
         assert item.status == UploadStatus.CANCELLED
     finally:
@@ -131,7 +125,6 @@ async def test_database_history():
         assert len(matching) == 1
         assert matching[0].filename == "db_test.txt"
         assert matching[0].status == "completed"
-        # Canonical TEXT storage and UploadHistoryItem API contract return string peer IDs
         assert str(matching[0].chat_id) == "98765"
 
         await clear_history(_make_clear_request())
@@ -144,37 +137,30 @@ async def test_database_history():
 @pytest.mark.asyncio
 async def test_api_endpoints():
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
-        # Auth check
         res = await client.get("/api/auth/status")
         assert res.status_code == 200
         assert "authenticated" in res.json()
 
-        # Task list
         res = await client.get("/api/tasks")
         assert res.status_code == 200
         assert isinstance(res.json(), list)
 
-        # History list
         res = await client.get("/api/history")
         assert res.status_code == 200
         assert isinstance(res.json(), list)
 
-        # Static index
         res = await client.get("/")
         assert res.status_code == 200
-        assert "Velt" in res.text
+        assert "TPot.G" in res.text
 
-        # Sniffer status
         res = await client.get("/api/sniffer/status")
         assert res.status_code == 200
         assert "active_channels" in res.json()
 
-        # Settings
         res = await client.get("/api/settings")
         assert res.status_code == 200
         assert "TG_API_ID" in res.json()
 
-        # Settings managers
         res = await client.get("/api/settings/managers")
         assert res.status_code == 200
         assert "detected" in res.json()
@@ -266,11 +252,11 @@ async def test_fast_uploader_part_logic():
     from app.services.fast_uploader import PART_SIZE
     import math
 
-    file_size_small = 100 * 1024  # 100 KB
+    file_size_small = 100 * 1024
     total_parts_small = math.ceil(file_size_small / PART_SIZE)
     assert total_parts_small == 1
 
-    file_size_large = 20 * 1024 * 1024  # 20 MB
+    file_size_large = 20 * 1024 * 1024
     total_parts_large = math.ceil(file_size_large / PART_SIZE)
     assert total_parts_large == 40
 
@@ -312,14 +298,12 @@ async def test_concurrent_queue_manager():
 @pytest.mark.asyncio
 async def test_cinema_manifest_and_endpoints():
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
-        # Check manifest contains Cinema shortcut
         res = await client.get("/manifest.json")
         assert res.status_code == 200
         manifest = res.json()
         shortcuts = manifest.get("shortcuts", [])
         assert any(s.get("name") == "Cinema Theater" for s in shortcuts)
 
-        # Check proxy video query endpoint returns valid status code
         res_vid = await client.get("/api/media/videos/me")
         assert res_vid.status_code in (200, 401, 500, 503)
 

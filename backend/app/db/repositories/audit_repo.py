@@ -19,7 +19,6 @@ class AuditRepository(BaseRepository[AuditEvent]):
         user_agent: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None
     ) -> AuditEvent:
-        # Sanitize metadata to guarantee no credentials or session strings are ever logged
         clean_metadata: Optional[str] = None
         if metadata:
             sanitized = {

@@ -1,0 +1,18 @@
+{
+  "note": "Baseline Cinema activity did not report PID within 6s wait; during/exit/recovery samples were captured directly against the live process. /proc/<pid>/fd is unavailable on non-root Android shell (SELinux).",
+  "during_exoplayer": { "pss_mb": 128.7, "native_mb": 12.8, "dalvik_mb": 8.8, "graphics_mb": 0.0, "threads": 46, "audio_flinger_refs": 0, "media_codec_refs": 0 },
+  "exit_exoplayer_t0": { "pss_mb": 125.8, "native_mb": 8.2, "dalvik_mb": 9.9, "graphics_mb": 0.0, "threads": 38, "audio_flinger_refs": 0, "media_codec_refs": 0 },
+  "during_libmpv": { "pss_mb": 160.4, "native_mb": 34.8, "dalvik_mb": 5.2, "graphics_mb": 0.0, "threads": 54, "audio_flinger_refs": 0, "media_codec_refs": 0 },
+  "exit_libmpv_t0": { "pss_mb": 160.2, "native_mb": 34.8, "dalvik_mb": 4.3, "graphics_mb": 0.0, "threads": 38, "audio_flinger_refs": 0, "media_codec_refs": 0 },
+  "recovery_30s": { "pss_mb": 134.3, "native_mb": 0.8, "dalvik_mb": 0.2, "graphics_mb": 0.0, "threads": 37, "audio_flinger_refs": 0, "media_codec_refs": 0 },
+  "recovery_60s": { "pss_mb": 133.8, "native_mb": 0.3, "dalvik_mb": 0.2, "graphics_mb": 0.0, "threads": 37, "audio_flinger_refs": 0, "media_codec_refs": 0 },
+  "recovery_120s": { "pss_mb": 133.8, "native_mb": 0.4, "dalvik_mb": 0.2, "graphics_mb": 0.0, "threads": 37, "audio_flinger_refs": 0, "media_codec_refs": 0 },
+  "recovery_300s": { "pss_mb": 134.1, "native_mb": 1.0, "dalvik_mb": 0.2, "graphics_mb": 0.0, "threads": 37, "audio_flinger_refs": 0, "media_codec_refs": 0 },
+  "assessment": {
+    "native_heap_reclaimed_mb": 33.8,
+    "threads_reclaimed": 17,
+    "pss_reclaimed_mb": 26.3,
+    "leak_detected": false,
+    "conclusion": "Reusable mmap/code pages account for the ~134 MB idle PSS floor while libmpv native heap drops from 34.8 MB -> 0.3-1.0 MB and threads drop 54 -> 37 within 30-60s post-exit."
+  }
+}

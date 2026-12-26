@@ -28,12 +28,10 @@ def make_client(timeout: float = 10.0):
 async def test_auth_status_and_privacy_masking():
     """Verify authentication endpoint and ensure phone number is masked for privacy."""
     async with make_client(timeout=10.0) as client:
-        # 1. Unauthenticated baseline
         res = await client.get("/api/auth/status")
         assert res.status_code == 200, f"Expected 200 OK, got {res.status_code}: {res.text}"
         assert "authenticated" in res.json()
 
-        # 2. Authenticated state with privacy masking verification
         mock_info = {
             "id": 1000000001,
             "first_name": "Nandha",
@@ -110,7 +108,6 @@ async def test_path_traversal_probes():
         ]
         for payload in traversal_payloads:
             res = await client.get(f"/api/media/videos/{payload}")
-            # Endpoint should reject, return 400/404, or safely treat as chat query without 500 error leak
             assert res.status_code in (400, 404, 200), f"Unexpected status {res.status_code} on traversal: {payload}"
             assert "root:x:0:0" not in res.text
 
@@ -135,7 +132,6 @@ async def test_stream_range_bounds():
     async with make_client(timeout=10.0) as client:
         headers = {"Range": "bytes=999999999999-"}
         res = await client.get("/api/media/stream/me/13889", headers=headers)
-        # Should return 416 (Range Not Satisfiable), 404, or 400, never uncaught 500
         assert res.status_code in (416, 404, 400, 206), f"Expected handled range response, got {res.status_code}"
 
 @pytest.mark.asyncio

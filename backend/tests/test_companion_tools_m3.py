@@ -183,12 +183,12 @@ def test_repo_metadata_and_ignore_hygiene():
     assert "ghcr.io/myselfnandha/tpot.g:latest" in compose_content
 
     pkgbuild_content = (ROOT_DIR / "packaging" / "linux" / "PKGBUILD").read_text(encoding="utf-8")
-    assert "https://github.com/Myselfnandha/Velt" in pkgbuild_content
+    assert "https://github.com/Myselfnandha/TPot.G" in pkgbuild_content
     assert pkgbuild_content.count('cd "${srcdir}/T.pot.g-${pkgver}"') >= 2
     assert "tpot.g-${pkgver}" not in pkgbuild_content
 
     install_content = (ROOT_DIR / "docs" / "INSTALLATION.md").read_text(encoding="utf-8")
-    assert "Myselfnandha/Velt" in install_content
+    assert "Myselfnandha/TPot.G" in install_content
 
     dockerignore_lines = {
         line.strip()

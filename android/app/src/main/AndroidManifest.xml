@@ -16,6 +16,10 @@
 
     <!-- Package visibility for external video players on Android 11+ -->
     <queries>
+        <package android:name="is.xyz.mpv" />
+        <package android:name="dev.jdtech.mpv" />
+        <package android:name="com.mpvnova" />
+        <package android:name="com.brouken.player" />
         <package android:name="org.videolan.vlc" />
         <package android:name="com.mxtech.videoplayer.ad" />
         <package android:name="com.mxtech.videoplayer.pro" />
@@ -51,6 +55,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".tv.player.MpvNovaPlayerActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.TGPowerSuite" />
 
         <activity
             android:name=".ShareReceiverActivity"

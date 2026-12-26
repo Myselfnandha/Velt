@@ -168,7 +168,6 @@ async def test_api_qr_routes():
             }
             mock_sec_status.return_value = {"status": "waiting"}
 
-            # Primary QR start & status
             res = await client.post("/api/auth/qr/start")
             assert res.status_code == 200
             assert res.json()["status"] == "waiting"
@@ -178,7 +177,6 @@ async def test_api_qr_routes():
             assert res.status_code == 200
             assert res.json()["status"] == "waiting"
 
-            # Secondary QR start & status
             res_sec = await client.post("/api/auth/secondary/qr/start")
             assert res_sec.status_code == 200
             assert res_sec.json()["status"] == "waiting"

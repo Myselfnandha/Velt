@@ -160,7 +160,6 @@ impl DiskLruCache {
             }
         }
 
-        // Oldest mtime gets lowest lru_seq so it evicts first
         initial_items.sort_by_key(|item| item.3);
         let mut entries = HashMap::with_capacity(initial_items.len());
         let mut total_bytes = 0u64;
@@ -376,6 +375,21 @@ impl DiskLruCache {
         if idx.total_bytes <= max_bytes {
             return Vec::new();
         }
+        // fast path: avoid sorting when dropping one entry frees enough space
+        if let Some((oldest_key, oldest_size)) = idx
+            .entries
+            .iter()
+            .min_by_key(|(_, entry)| entry.lru_seq)
+            .map(|(k, entry)| (k.clone(), entry.size))
+        {
+            if idx.total_bytes.saturating_sub(oldest_size) <= max_bytes {
+                if let Some(entry) = idx.entries.remove(&oldest_key) {
+                    idx.total_bytes = idx.total_bytes.saturating_sub(entry.size);
+                    return vec![entry.path];
+                }
+            }
+        }
+
         let mut by_age: Vec<(String, u64)> = idx
             .entries
             .iter()
@@ -424,12 +438,24 @@ impl DiskLruCache {
         self.total_bytes_metric.load(Ordering::Relaxed)
     }
 
-    pub fn clear(&self) -> u64 {
+    fn drain_entries_for_clear(&self) -> Vec<(PathBuf, u64)> {
         let mut idx = self.index.lock().unwrap_or_else(|e| e.into_inner());
+        let drained = idx
+            .entries
+            .drain()
+            .map(|(_, entry)| (entry.path, entry.size))
+            .collect();
+        idx.total_bytes = 0;
+        self.total_bytes_metric.store(0, Ordering::Relaxed);
+        drained
+    }
+
+    pub fn clear(&self) -> u64 {
+        let drained = self.drain_entries_for_clear();
         let mut freed = 0u64;
-        for (_, entry) in idx.entries.drain() {
-            if std::fs::remove_file(&entry.path).is_ok() {
-                freed = freed.saturating_add(entry.size);
+        for (path, size) in drained {
+            if std::fs::remove_file(&path).is_ok() {
+                freed = freed.saturating_add(size);
             }
         }
         for dir in [&self.chunks_dir, &self.thumbs_dir] {
@@ -443,8 +469,6 @@ impl DiskLruCache {
                 }
             }
         }
-        idx.total_bytes = 0;
-        self.total_bytes_metric.store(0, Ordering::Relaxed);
         freed
     }
 }
@@ -487,14 +511,12 @@ mod tests {
             offset: 8,
         };
 
-        cache.insert(k1, Bytes::from_static(b"aaaa")); // 4 bytes
-        cache.insert(k2, Bytes::from_static(b"bbbb")); // 8 bytes
+        cache.insert(k1, Bytes::from_static(b"aaaa"));
+        cache.insert(k2, Bytes::from_static(b"bbbb"));
         assert_eq!(cache.current_bytes(), 8);
 
-        // Touch k1 so k2 becomes LRU
         assert_eq!(cache.get(&k1).as_deref(), Some(&b"aaaa"[..]));
 
-        // Insert k3 (4 bytes): total would be 12 > 10, so k2 must be evicted
         cache.insert(k3, Bytes::from_static(b"cccc"));
         assert_eq!(cache.current_bytes(), 8);
         assert!(cache.get(&k1).is_some());
@@ -509,11 +531,9 @@ mod tests {
     #[test]
     fn test_disk_lru_cache_atomic_eviction_and_resize() {
         let dir = temp_test_dir("disk_lru");
-        // Put stale tmp file to confirm cleanup on init
         std::fs::create_dir_all(dir.join("chunks")).unwrap();
         std::fs::write(dir.join("chunks").join("c_2_1_0.blk.tmp.999"), b"stale").unwrap();
 
-        // 1 MB cap
         let disk = DiskLruCache::new(&dir, 1).expect("init disk cache");
         assert!(!dir.join("chunks").join("c_2_1_0.blk.tmp.999").exists());
 
@@ -525,26 +545,21 @@ mod tests {
         disk.put_chunk(2, 10, 524288, &payload_b);
         assert_eq!(disk.current_bytes(), 800 * 1024);
 
-        // Touch chunk A so chunk B becomes LRU
         assert_eq!(disk.get_chunk(2, 10, 0).unwrap().len(), 400 * 1024);
 
-        // Insert chunk C -> exceeds 1 MB, so B must evict while A and C remain
         disk.put_chunk(2, 10, 1048576, &payload_c);
         assert_eq!(disk.current_bytes(), 800 * 1024);
         assert!(disk.get_chunk(2, 10, 0).is_some());
         assert!(disk.get_chunk(2, 10, 524288).is_none());
         assert!(disk.get_chunk(2, 10, 1048576).is_some());
 
-        // Thumb caching and total accounting
         disk.put_thumb(123, 45, b"jpeg_bytes");
         assert_eq!(disk.get_thumb(123, 45).as_deref(), Some(&b"jpeg_bytes"[..]));
 
-        // Shrink budget to 0 MB -> evicts everything
         disk.set_max_mb(0);
         assert_eq!(disk.current_bytes(), 0);
         assert!(disk.get_chunk(2, 10, 0).is_none());
 
-        // Re-enable and clear
         disk.set_max_mb(1);
         disk.put_thumb(123, 46, b"hello");
         let freed = disk.clear();
@@ -596,24 +611,43 @@ mod tests {
 
         assert_eq!(disk.current_bytes(), 3 * 512 * 1024 + 5);
 
-        // Touch chunk A so chunk B becomes the LRU entry
         assert_eq!(
             disk.get_chunk_async(2, 100, 0).await.map(|b| b.len()),
             Some(512 * 1024)
         );
 
-        // Shrink budget to 1 MB -> must evict LRU entries until <= 1 MB
         disk.set_max_mb_async(1).await;
         assert_eq!(disk.max_mb(), 1);
         assert!(disk.current_bytes() <= 1024 * 1024);
         assert!(disk.get_chunk_async(2, 100, 524_288).await.is_none());
         assert!(disk.get_chunk_async(2, 100, 0).await.is_some());
 
-        // Shrink budget to 0 MB -> evicts everything including thumbs
         disk.set_max_mb_async(0).await;
         assert_eq!(disk.current_bytes(), 0);
         assert!(disk.get_chunk_async(2, 100, 0).await.is_none());
         assert!(disk.get_thumb_async(100, 1).await.is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_disk_cache_clear_drains_index_before_unlink() {
+        let dir = temp_test_dir("disk_lru_drain_clear");
+        let disk = DiskLruCache::new(&dir, 2).expect("init disk cache");
+        disk.put_chunk(1, 7, 0, b"alpha");
+        disk.put_chunk(1, 7, 524_288, b"beta");
+        disk.put_thumb(7, 1, b"img");
+        assert_eq!(disk.current_bytes(), 5 + 4 + 3);
+
+        let drained = disk.drain_entries_for_clear();
+        assert_eq!(drained.len(), 3);
+        assert_eq!(disk.current_bytes(), 0);
+        assert!(disk.index.lock().unwrap().entries.is_empty());
+        assert!(drained.iter().all(|(path, _)| path.exists()));
+
+        let freed = disk.clear();
+        assert_eq!(freed, 5 + 4 + 3);
+        assert!(drained.iter().all(|(path, _)| !path.exists()));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

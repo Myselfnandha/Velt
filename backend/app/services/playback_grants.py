@@ -16,7 +16,7 @@ from app.security_utils import canonical_chat_id
 
 logger = logging.getLogger("playback_grants")
 
-DEFAULT_PLAYBACK_TTL_SECONDS = int(os.getenv("PLAYBACK_GRANT_TTL_SECONDS", "14400"))  # 4 hours
+DEFAULT_PLAYBACK_TTL_SECONDS = int(os.getenv("PLAYBACK_GRANT_TTL_SECONDS", "14400"))
 
 
 def _is_production() -> bool:
@@ -51,6 +51,7 @@ def _get_signing_secret() -> bytes:
                 "Failing closed to prevent insecure ephemeral tokens."
             )
 
+        # persist secret locally in dev so vlc playback links survive reloads
         new_secret = secrets.token_hex(32)
         try:
             DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -70,7 +71,6 @@ def _get_signing_secret() -> bytes:
         return secrets.token_hex(32).encode("utf-8")
 
 
-# Use dedicated playback signing secret (never share VAULT/SESSION encryption keys)
 _RAW_KEY = os.getenv("PLAYBACK_SIGNING_SECRET", "").strip()
 SIGNING_KEY = hashlib.sha256(_RAW_KEY.encode("utf-8")).digest() if _RAW_KEY else hashlib.sha256(_get_signing_secret()).digest()
 
@@ -92,7 +92,7 @@ class TenantPlaybackGrant:
     user_id: uuid.UUID
     chat_id: str
     message_id: int
-    operation: str  # "stream", "download", or "all"
+    operation: str
     account_id: Optional[uuid.UUID]
     created_at: float
     expires_at: float
@@ -132,7 +132,6 @@ class PlaybackGrantService:
         self.max_grants = max_grants
         self._db_path = db_path
         self._grants: Dict[str, TenantPlaybackGrant] = {}
-        # Maps revoked grant_id -> (owner_user_id, expires_at); backed by SQLite for crash/restart durability
         self._revoked_grants: Dict[str, tuple[Optional[uuid.UUID], float]] = {}
         self._revoked_media: Dict[Tuple[str, int], float] = {}
         self._loaded_revocations_db: Optional[str] = None
@@ -190,7 +189,6 @@ class PlaybackGrantService:
                     loaded[str(gid)] = (parsed_uid, float(exp_f))
                 except Exception:
                     loaded[str(gid)] = (None, float(exp_f))
-            # Merge any already in-memory entries (for tests/pre-load)
             loaded.update(self._revoked_grants)
             self._revoked_grants = loaded
 
@@ -356,7 +354,6 @@ class PlaybackGrantService:
             return None
 
         try:
-            # Re-pad base64
             padded = b64_payload + "=" * ((4 - len(b64_payload) % 4) % 4)
             payload_bytes = base64.urlsafe_b64decode(padded)
             payload = json.loads(payload_bytes.decode("utf-8"))
@@ -404,14 +401,12 @@ class PlaybackGrantService:
             if stored_grant and stored_grant.revoked and stored_grant.user_id == user_uuid:
                 return None
 
-        # Verify media scope
         if cid != norm_req_chat or mid != int(message_id):
             logger.warning(
                 f"Playback grant media mismatch: grant=({cid}, {mid}) vs req=({norm_req_chat}, {message_id})"
             )
             return None
 
-        # Verify operation scope
         if op != "all" and op != operation:
             logger.warning(f"Playback grant operation mismatch: grant={op} vs req={operation}")
             return None
@@ -445,7 +440,6 @@ class PlaybackGrantService:
                 grant.revoked = True
                 self._revoked_grants[grant_id] = (user_id, exp_ts)
                 return True
-            # For post-restart grants not in memory, never evict unexpired revocations
             exp_ts = now + max(self.default_ttl, 86400 * 7)
             if not self._persist_revocations_locked([(grant_id, user_id, exp_ts)], now):
                 return False
@@ -558,7 +552,7 @@ class PlaybackGrantService:
         mid = int(message_id)
         with self._lock:
             if not self._ensure_revocations_loaded_locked(now):
-                return True  # fail-closed if revocation DB is unavailable
+                return True
             self._prune(now)
             rev_tok = self._revoked_grants.get(token)
             if rev_tok is not None and rev_tok[1] > now:
@@ -710,7 +704,6 @@ class PlaybackGrantStore:
         target_mid = int(message_id)
         expected_tid = str(tenant_id).strip() if tenant_id else ""
 
-        # 1. In-memory registry lookup
         with self._lock:
             if token in self._revoked_tokens:
                 return None
@@ -736,7 +729,6 @@ class PlaybackGrantStore:
                     return grant
                 return None
 
-        # 2. Cryptographic capability token verification (handles post-restart active tokens)
         parts = token.split(".")
         if len(parts) in (5, 6):
             t_chat = parts[0]

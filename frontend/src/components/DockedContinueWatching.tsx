@@ -28,14 +28,12 @@ export const DockedContinueWatching: React.FC<DockedContinueWatchingProps> = ({
   const isMobileOverlay = !isDesktop && Boolean(onClose);
 
   useEffect(() => {
-    // Only engage focus trapping/restoration when rendered as mobile/tablet overlay (< 1024px)
     if (!isMobileOverlay) return;
 
     triggerElementRef.current = (document.activeElement && document.activeElement !== document.body)
       ? (document.activeElement as HTMLElement)
       : document.querySelector<HTMLElement>('button[aria-label="Open Continue Watching"]');
 
-    // Focus initial element inside drawer (close button or first resume item)
     const timer = setTimeout(() => {
       if (asideRef.current) {
         const firstFocusable = asideRef.current.querySelector<HTMLElement>(
@@ -97,7 +95,6 @@ export const DockedContinueWatching: React.FC<DockedContinueWatchingProps> = ({
 
   return (
     <>
-      {/* Mobile/Tablet Backdrop */}
       {onClose && (
         <div
           className="fixed inset-0 bg-black/60 backdrop-blur-xs z-40 lg:hidden"
@@ -119,7 +116,6 @@ export const DockedContinueWatching: React.FC<DockedContinueWatchingProps> = ({
         } shrink-0 h-full flex flex-col min-h-0 transition-none animate-in slide-in-from-right-3 duration-200`}
       >
         <div className="h-full flex flex-col min-h-0 p-2 rounded-xl border border-border/70 bg-card/85 backdrop-blur-xl shadow-xs space-y-1.5">
-          {/* Header Bar */}
           <div className="flex items-center justify-between pb-1.5 border-b border-border/50 shrink-0 px-0.5">
             <div className="flex items-center gap-1.5 min-w-0">
               <PlayCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
@@ -144,7 +140,6 @@ export const DockedContinueWatching: React.FC<DockedContinueWatchingProps> = ({
             )}
           </div>
 
-          {/* List of Resume Items */}
           {items.length === 0 ? (
             <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-3 text-center gap-1 text-muted-foreground">
               <PlayCircle className="w-6 h-6 text-muted-foreground/30 mb-0.5" />
@@ -182,7 +177,6 @@ export const DockedContinueWatching: React.FC<DockedContinueWatchingProps> = ({
                       className="flex-1 min-w-0 p-1.5 flex items-center gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary rounded-l-lg"
                       title={`Click to resume "${displayTitle}"`}
                     >
-                      {/* Compact Thumbnail with Play Overlay & Progress Line */}
                       <div className="relative w-13 h-9 sm:w-14 sm:h-9.5 shrink-0 rounded-md overflow-hidden bg-zinc-950 border border-border/50 group/thumb shadow-2xs">
                         <img
                           src={thumbUrl}
@@ -204,7 +198,6 @@ export const DockedContinueWatching: React.FC<DockedContinueWatchingProps> = ({
                         </div>
                       </div>
 
-                      {/* Metadata */}
                       <div className="flex-1 min-w-0 pr-0.5">
                         <div
                           className="text-[11px] font-semibold text-foreground truncate group-hover:text-primary transition-colors leading-tight"
@@ -226,7 +219,6 @@ export const DockedContinueWatching: React.FC<DockedContinueWatchingProps> = ({
                       </div>
                     </button>
 
-                    {/* Dismiss Button (Visible on Touch, Large Tap Area) */}
                     <button
                       type="button"
                       onClick={() => onRemove(item)}

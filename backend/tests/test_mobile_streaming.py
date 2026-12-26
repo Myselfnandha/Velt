@@ -14,7 +14,6 @@ def test_network_service_lan_detection():
     lan_ip = svc.get_lan_ip()
     assert isinstance(lan_ip, str)
     assert len(lan_ip) > 0
-    # Should not be empty, usually 127.0.0.1 or 192.168.x.x or 10.x.x.x
     parts = lan_ip.split(".")
     assert len(parts) == 4
 
@@ -32,7 +31,6 @@ def test_network_service_qr_generation():
     test_url = "http://192.0.2.10:8088/dl/me/123/video.mp4"
     qr_bytes = svc.generate_qr(test_url)
     assert isinstance(qr_bytes, bytes)
-    # PNG signature check: \x89PNG\r\n\x1a\n
     assert qr_bytes.startswith(b"\x89PNG\r\n\x1a\n")
     assert len(qr_bytes) > 100
 
@@ -48,20 +46,17 @@ def test_network_service_tunnel_initial_state():
 async def test_api_network_endpoints():
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
-        # 1. GET /api/system/network
         resp = await ac.get("/api/system/network")
         assert resp.status_code == 200
         data = resp.json()
         assert "lan_ip" in data
         assert "default_url" in data
 
-        # 2. GET /api/system/qrcode
         qr_resp = await ac.get("/api/system/qrcode?text=http%3A%2F%2F127.0.0.1%3A8088%2Ftest")
         assert qr_resp.status_code == 200
         assert qr_resp.headers["content-type"] == "image/png"
         assert qr_resp.content.startswith(b"\x89PNG\r\n\x1a\n")
 
-        # 3. GET /api/system/tunnel/status
         tunnel_resp = await ac.get("/api/system/tunnel/status")
         assert tunnel_resp.status_code == 200
         assert "status" in tunnel_resp.json()

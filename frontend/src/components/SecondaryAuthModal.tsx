@@ -88,7 +88,6 @@ export const SecondaryAuthModal: React.FC<SecondaryAuthModalProps> = ({
   const [confirmDisconnectSlot, setConfirmDisconnectSlot] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // QR Code State
   const [qrImage, setQrImage] = useState<string | null>(null);
   const [qrLoading, setQrLoading] = useState(false);
   const [qrExpired, setQrExpired] = useState(false);
@@ -216,7 +215,6 @@ export const SecondaryAuthModal: React.FC<SecondaryAuthModalProps> = ({
     }
   }, [addToast, clearQrTimer, nextSlotNumber, onOpenChange, onSuccess, resetForm]);
 
-  // Multi-Account QR polling lifecycle whenever actively in 'add' view on the QR tab
   useEffect(() => {
     if (!open || viewMode !== 'add' || tab !== 'qr' || step === '2fa' || qrExpired || qrError) {
       clearQrTimer();
@@ -286,7 +284,6 @@ export const SecondaryAuthModal: React.FC<SecondaryAuthModalProps> = ({
           }
         }
       } catch {
-        // Silent poll error
       }
     }, 1500);
 
@@ -502,7 +499,6 @@ export const SecondaryAuthModal: React.FC<SecondaryAuthModalProps> = ({
         </DialogHeader>
 
         {viewMode === 'manage' && connectedAccounts.length > 0 ? (
-          /* Connected Multi-Account List + Add Another Account Workflow */
           <div className="space-y-4 py-2">
             <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1 scrollbar-thin">
               {connectedAccounts.map((acc) => (
@@ -589,7 +585,6 @@ export const SecondaryAuthModal: React.FC<SecondaryAuthModalProps> = ({
             )}
           </div>
         ) : (
-          /* Add Another Account Form */
           <div className="space-y-4 py-2">
             {connectedAccounts.length > 0 && (
               <div className="flex items-center justify-between">
@@ -623,7 +618,6 @@ export const SecondaryAuthModal: React.FC<SecondaryAuthModalProps> = ({
               </span>
             </div>
 
-            {/* Tabs: QR Code vs Phone OTP vs Session String */}
             <div className="grid grid-cols-3 gap-1 p-1 bg-accent/40 rounded-xl border border-border">
               <button
                 type="button"
@@ -707,7 +701,6 @@ export const SecondaryAuthModal: React.FC<SecondaryAuthModalProps> = ({
               </div>
             )}
 
-            {/* TAB 1: QR Code Scanner */}
             {tab === 'qr' && (
               <div className="space-y-4">
                 <div className="flex flex-col items-center justify-center">
@@ -732,7 +725,6 @@ export const SecondaryAuthModal: React.FC<SecondaryAuthModalProps> = ({
                       </div>
                     )}
 
-                    {/* QR Scanned / Approving Overlay */}
                     {(qrScanned || isApproving) && !qrExpired && (
                       <QrScannedOverlay
                         title={isApproving ? 'Turbo Account Approved!' : 'QR Code Scanned!'}
@@ -744,7 +736,6 @@ export const SecondaryAuthModal: React.FC<SecondaryAuthModalProps> = ({
                       />
                     )}
 
-                    {/* Expired Overlay */}
                     {qrExpired && (
                       <div className="absolute inset-0 bg-background/80 backdrop-blur-xs rounded-2xl flex flex-col items-center justify-center p-4 text-center gap-2.5">
                         <Badge variant="outline" className="bg-destructive/10 text-destructive border-destructive/20">
@@ -763,7 +754,6 @@ export const SecondaryAuthModal: React.FC<SecondaryAuthModalProps> = ({
                     )}
                   </div>
 
-                  {/* Live Expiry Countdown & Scan State Bar */}
                   {qrImage && !qrExpired && !qrError && (
                     <div className="mt-3 w-full flex justify-center">
                       <QrExpiryBar
@@ -790,7 +780,6 @@ export const SecondaryAuthModal: React.FC<SecondaryAuthModalProps> = ({
                   </div>
                 )}
 
-                {/* Steps instructions */}
                 <div className="p-3 rounded-xl bg-accent/30 border border-border space-y-2">
                   <div className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                     <Smartphone className="w-3.5 h-3.5 text-primary" />
@@ -805,7 +794,6 @@ export const SecondaryAuthModal: React.FC<SecondaryAuthModalProps> = ({
               </div>
             )}
 
-            {/* TAB 2: Phone OTP Form */}
             {tab === 'otp' && (
               <>
                 {step === 'phone' && (
@@ -929,7 +917,6 @@ export const SecondaryAuthModal: React.FC<SecondaryAuthModalProps> = ({
               </>
             )}
 
-            {/* TAB 3: Session String Direct Paste */}
             {tab === 'session' && (
               <form onSubmit={handleImportSession} className="space-y-3.5">
                 <div className="space-y-1.5">

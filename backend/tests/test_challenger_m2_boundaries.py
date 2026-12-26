@@ -78,7 +78,6 @@ def test_sync_tier_limits_all_combinations(p_active, p_prem, s_active, s_prem):
     assert rate_governor._min_rate <= rate_governor.current_rate_limit_mbs <= rate_governor._max_rate
     assert rate_governor._capacity > 0
     if p_active and s_active:
-        # Multi-account pooling must exceed single-standard baseline
         assert rate_governor.current_rate_limit_mbs >= 32.0
     elif (p_active and p_prem) or (s_active and s_prem):
         assert rate_governor.current_rate_limit_mbs >= 32.0

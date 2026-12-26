@@ -35,7 +35,6 @@ class TelegramAccount(Base):
         nullable=False,
         index=True
     )
-    # Global uniqueness: A Telegram user ID cannot be silently bound to multiple tenant owners
     telegram_user_id: Mapped[int] = mapped_column(
         BigInteger,
         unique=True,
@@ -70,7 +69,6 @@ class TelegramAccount(Base):
     __table_args__ = (
         CheckConstraint("role IN ('primary', 'turbo')", name="chk_telegram_account_role"),
         CheckConstraint("status IN ('linked', 'active', 'relink_required', 'unlinked')", name="chk_telegram_account_status"),
-        # Partial unique index for primary account per owner (PostgreSQL)
         Index(
             "uq_owner_primary_account",
             "owner_user_id",
@@ -98,7 +96,7 @@ class TelegramSessionVault(Base):
         primary_key=True
     )
     ciphertext: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
-    nonce: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)  # 12-byte random nonce
+    nonce: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     key_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     session_version: Mapped[int] = mapped_column(BigInteger, default=1, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(

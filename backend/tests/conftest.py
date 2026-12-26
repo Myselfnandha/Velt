@@ -6,13 +6,13 @@ import shutil
 import tempfile
 import pytest
 
-# Ensure synthetic Telegram API credentials and isolated DB URL exist before any test imports app.*
 _PYTEST_ISOLATED_DIR = Path(tempfile.mkdtemp(prefix="tpotg_pytest_"))
 os.environ.setdefault("TG_API_ID", "123456")
 os.environ.setdefault("TG_API_HASH", "0123456789abcdef0123456789abcdef")
 os.environ.setdefault("DATABASE_URL", f"sqlite+aiosqlite:///{_PYTEST_ISOLATED_DIR / 'tg_power_suite_v3.db'}")
 
 
+# keep tests off the real user settings/db dir even before fixtures run
 def pytest_configure(config):
     """Fail-fast session abort before collection if env points at live backend/data, backend/sessions, or port 8099."""
     backend_dir = Path(__file__).resolve().parents[1]
@@ -39,8 +39,46 @@ def pytest_configure(config):
     env_rust_token = os.environ.get("TG_RUST_CORE_AUTH_TOKEN", "").strip()
     if live_rust_token and env_rust_token and env_rust_token == live_rust_token:
         pytest.exit("Test isolation violation: TG_RUST_CORE_AUTH_TOKEN matches the live Rust core token!", returncode=2)
+    import logging
+    root_logger = logging.getLogger()
+    for handler in list(root_logger.handlers):
+        base_fn = getattr(handler, "baseFilename", None)
+        if base_fn:
+            try:
+                rp = Path(base_fn).resolve()
+                if rp == live_data_dir or live_data_dir in rp.parents:
+                    root_logger.removeHandler(handler)
+                    handler.close()
+            except Exception:
+                pass
 
 
+@pytest.fixture(autouse=True)
+def _guard_no_prod_file_logger():
+    """Ensure no test leaves a FileHandler writing into live backend/data/tg_power_suite.log*."""
+    import logging
+    backend_dir = Path(__file__).resolve().parents[1]
+    live_data_dir = (backend_dir / "data").resolve()
+    def _strip():
+        root_logger = logging.getLogger()
+        for handler in list(root_logger.handlers):
+            base_fn = getattr(handler, "baseFilename", None)
+            if base_fn:
+                try:
+                    rp = Path(base_fn).resolve()
+                    if rp == live_data_dir or live_data_dir in rp.parents:
+                        root_logger.removeHandler(handler)
+                        handler.close()
+                except Exception:
+                    pass
+    _strip()
+    try:
+        yield
+    finally:
+        _strip()
+
+
+# swap in a fresh tmp store per test so env mutations never bleed across suites
 @pytest.fixture(scope="session", autouse=True)
 def _isolate_test_settings_store(tmp_path_factory: pytest.TempPathFactory):
     """Redirect app.config DB_PATH, DATA_DIR, SESSION_DIR, and ENV_FILE into a temporary pytest directory."""
@@ -75,7 +113,6 @@ def _isolate_test_settings_store(tmp_path_factory: pytest.TempPathFactory):
     tg_client_mod.SESSION_PATH = sess_dir / "tg_suite_user_session"
     tg_client_mod.SECONDARY_SESSION_PATH = sess_dir / "tg_suite_secondary_session"
     cfg.MULTI_TENANT_STREAMING_ENABLED = False
-    # Fail-fast guard: abort immediately if any test path resolves to live production data/sessions
     live_data_dir = (Path(cfg.ROOT_DIR) / "backend" / "data").resolve()
     live_sess_dir = (Path(cfg.ROOT_DIR) / "backend" / "sessions").resolve()
     for label, p in (
@@ -90,11 +127,9 @@ def _isolate_test_settings_store(tmp_path_factory: pytest.TempPathFactory):
             pytest.fail(f"Test isolation violation: {label}={rp} points to live production directory!")
     if "tg_power_suite_v3.db" in os.environ.get("DATABASE_URL", "") and str(live_data_dir) in os.environ.get("DATABASE_URL", ""):
         pytest.fail(f"Test isolation violation: DATABASE_URL points to live DB: {os.environ.get('DATABASE_URL')}")
-    # Reset module-level env mutations from collection-time test files (e.g. test_milestone_3_suite.py)
     os.environ["TG_API_ID"] = "123456"
     os.environ["TG_API_HASH"] = "0123456789abcdef0123456789abcdef"
     os.environ["MULTI_TENANT_STREAMING_ENABLED"] = "false"
-    # Ensure isolated SQLAlchemy DB schema is initialized even for tests that don't enter TestClient(app) lifespan
     import asyncio
     from app.db.session import init_db
     asyncio.run(init_db())

@@ -83,6 +83,7 @@ export const UploaderView: React.FC<{ isDocked?: boolean }> = ({ isDocked = fals
   const [busyTaskIds, setBusyTaskIds] = useState<Set<string>>(new Set());
 
   const revokePreviewUrl = (url?: string | null) => {
+    // free blob urls early so large batch queues don't leak memory
     if (!url) return;
     try {
       URL.revokeObjectURL(url);
@@ -379,7 +380,6 @@ export const UploaderView: React.FC<{ isDocked?: boolean }> = ({ isDocked = fals
     handleFilesAddedRef.current = handleFilesAdded;
   });
 
-  // Listen for clipboard file paste (Ctrl+V)
   useEffect(() => {
     const handlePaste = (e: ClipboardEvent) => {
       const items = e.clipboardData?.items;
@@ -577,7 +577,6 @@ export const UploaderView: React.FC<{ isDocked?: boolean }> = ({ isDocked = fals
     const totalChunks = Math.ceil(totalSize / chunkSize);
     updateTaskQueue(task.id, { totalChunks });
 
-    // Check server for existing chunks to resume chunk-based upload seamlessly
     let startChunk = task.uploadedChunkIndex || 0;
     try {
       const serverStatus = await api.getChunkUploadStatus(task.id, task.filename, chunkSize);
@@ -827,7 +826,6 @@ export const UploaderView: React.FC<{ isDocked?: boolean }> = ({ isDocked = fals
       });
       return;
     }
-    // Retain task.uploadedChunkIndex so chunk-based resume kicks in
     updateTaskQueue(task.id, { status: 'retrying', error: null, statusReason: 'Retrying from last confirmed chunk...' });
     setTimeout(() => {
       if (mountedRef.current) {
@@ -1090,7 +1088,6 @@ export const UploaderView: React.FC<{ isDocked?: boolean }> = ({ isDocked = fals
 
   return (
     <div className={`w-full space-y-4 animate-in fade-in duration-300 ${isDocked ? 'p-1 sm:p-2' : 'px-4 sm:px-6 lg:px-8 xl:px-10 py-6'}`}>
-      {/* Top Destination & Controls Bar */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 rounded-2xl border border-border/60 bg-card/85 shadow-sm">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0 shadow-inner">
@@ -1122,7 +1119,6 @@ export const UploaderView: React.FC<{ isDocked?: boolean }> = ({ isDocked = fals
             <span>Change Target Chat</span>
           </Button>
 
-          {/* Concurrency Selector */}
           <div className="flex items-center gap-1.5 px-3 h-9 rounded-lg border border-border bg-background text-xs">
             <Layers className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
             <span className="text-muted-foreground">Concurrent:</span>
@@ -1139,7 +1135,6 @@ export const UploaderView: React.FC<{ isDocked?: boolean }> = ({ isDocked = fals
             />
           </div>
 
-          {/* Speed Limit Selector */}
           <div className="flex items-center gap-1.5 px-3 h-9 rounded-lg border border-border bg-background text-xs">
             <Gauge className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
             <span className="text-muted-foreground">Limit:</span>
@@ -1160,9 +1155,7 @@ export const UploaderView: React.FC<{ isDocked?: boolean }> = ({ isDocked = fals
         </div>
       </div>
 
-      {/* Main 2-Column Responsive Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Column: Dropzone & Metadata (5 Cols on lg, 4 on xl/2xl) */}
         <div className="lg:col-span-5 xl:col-span-4 2xl:col-span-4 space-y-4">
           <div
             onDragOver={(e) => {
@@ -1253,14 +1246,12 @@ export const UploaderView: React.FC<{ isDocked?: boolean }> = ({ isDocked = fals
             </div>
           </div>
 
-          {/* Upload Configuration Card */}
           <div className="p-4 rounded-2xl border border-border/60 bg-card/85 space-y-3.5">
             <div className="text-xs font-semibold text-foreground flex items-center gap-2">
               <BellOff className="w-4 h-4 text-muted-foreground" />
               <span>Transfer Options</span>
             </div>
 
-            {/* Send As Selector */}
             <div className="space-y-1.5">
               <label className="text-[11px] text-muted-foreground">Send Format</label>
               <div className="flex flex-wrap gap-1.5">
@@ -1286,7 +1277,6 @@ export const UploaderView: React.FC<{ isDocked?: boolean }> = ({ isDocked = fals
               </div>
             </div>
 
-            {/* Default Caption Input */}
             <div className="space-y-1.5">
               <label className="text-[11px] text-muted-foreground">Optional Message / Caption</label>
               <Input
@@ -1302,7 +1292,6 @@ export const UploaderView: React.FC<{ isDocked?: boolean }> = ({ isDocked = fals
               </p>
             </div>
 
-            {/* Silent Send Switch */}
             <div className="flex items-center justify-between pt-1">
               <div className="space-y-0.5">
                 <div className="text-xs font-medium text-foreground">Silent Notification</div>
@@ -1313,7 +1302,6 @@ export const UploaderView: React.FC<{ isDocked?: boolean }> = ({ isDocked = fals
           </div>
         </div>
 
-        {/* Right Column: Active Upload Queue (7 Cols on lg, 8 on xl/2xl) */}
         <div className="lg:col-span-7 xl:col-span-8 2xl:col-span-8 space-y-4">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex flex-col gap-0.5">
@@ -1458,7 +1446,6 @@ export const UploaderView: React.FC<{ isDocked?: boolean }> = ({ isDocked = fals
                     className="p-4 rounded-xl border border-border/70 bg-card/95 shadow-sm space-y-3 transition-colors hover:border-primary/40"
                   >
                     <div className="flex items-start justify-between gap-3">
-                      {/* Thumbnail or File Type Icon */}
                       <div className="w-10 h-10 rounded-lg bg-accent/60 flex items-center justify-center shrink-0 overflow-hidden border border-border/40">
                         {task.previewUrl ? (
                           <img src={task.previewUrl} alt="" className="w-full h-full object-cover" />
@@ -1503,7 +1490,6 @@ export const UploaderView: React.FC<{ isDocked?: boolean }> = ({ isDocked = fals
                         )}
                       </div>
 
-                      {/* Status Badges & Action Buttons */}
                       <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
                         <Badge variant="outline" className={`text-[10px] gap-1 ${statusInfo.badgeClass}`}>
                           {isDone && <CheckCircle2 className="w-3 h-3" />}
@@ -1566,7 +1552,6 @@ export const UploaderView: React.FC<{ isDocked?: boolean }> = ({ isDocked = fals
                       </div>
                     </div>
 
-                    {/* Multi-part Segmented Visual Bar & Current Part Progress (if file > limit) */}
                     {task.totalParts > 1 && (
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-[10px] text-muted-foreground">
@@ -1598,7 +1583,6 @@ export const UploaderView: React.FC<{ isDocked?: boolean }> = ({ isDocked = fals
                       </div>
                     )}
 
-                    {/* Overall Progress Bar & Real-time Stats */}
                     <div className="space-y-1.5">
                       {task.totalParts > 1 && (
                         <div className="flex items-center justify-between text-[10px] text-muted-foreground">

@@ -48,6 +48,8 @@ interface AppContextValue {
   setSelectedChat: (chat: ChatItem) => void;
   telemetry?: TelemetryStats | null;
   isSocketConnected: boolean;
+  isBackendConnected: boolean;
+  setIsBackendConnected: (connected: boolean) => void;
   floodWait: { active: boolean; seconds: number; message?: string } | null;
   theme: ThemeType;
   setTheme: (theme: ThemeType) => void;
@@ -77,6 +79,7 @@ const loadPersistedUploadQueue = (): UploadTask[] => {
       .filter((t): t is UploadTask => Boolean(t && typeof t === 'object' && t.id && t.filename))
       .map((t) => {
         const wasLocalTransfer =
+          // browser transfers die on reload, so mark them paused instead of stuck spinning
           !t.transferredToServer &&
           ['streaming', 'preparing', 'buffering', 'uploading', 'splitting', 'retrying'].includes(t.status);
         if (wasLocalTransfer) {
@@ -183,7 +186,7 @@ const mergeServerTaskIntoUploadQueue = (
 
 const AppContext = createContext<AppContextValue | undefined>(undefined);
 
-const VALID_URL_TABS = ['cinema', 'dashboard', 'sniffer', 'uploader', 'history', 'settings'] as const;
+const VALID_URL_TABS = ['cinema', 'releases', 'dashboard', 'sniffer', 'uploader', 'history', 'settings'] as const;
 
 function readTabFromUrl(): TabType | null {
   try {
@@ -197,7 +200,6 @@ function readTabFromUrl(): TabType | null {
       return hashTab as TabType;
     }
   } catch {
-    // ignore URL parse errors
   }
   return null;
 }
@@ -219,7 +221,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (saved && ['dashboard', 'uploader', 'sniffer', 'history'].includes(saved)) {
         return 'dashboard';
       }
-      if (saved === 'cinema' || saved === 'settings') {
+      if (saved === 'cinema' || saved === 'releases' || saved === 'settings') {
         return saved;
       }
     } catch (err) {
@@ -259,7 +261,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         window.history.replaceState({}, '', nextUrl.toString());
       } catch {
-        // ignore history error
       }
     }
   }, []);
@@ -475,14 +476,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [theme]);
 
-
-
   const [v3User, setV3User] = useState<V3UserProfile | null>(null);
   const [isLocalNoAuth, setIsLocalNoAuth] = useState(false);
   const [isMultiTenantModalOpen, setMultiTenantModalOpen] = useState(false);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [authError, setAuthError] = useState<ContextualErrorInfo | null>(null);
   const wasUnauthedRef = useRef(false);
+  const [isBackendConnected, setIsBackendConnected] = useState<boolean>(true);
 
   const refreshAuth = useCallback(async () => {
     try {
@@ -555,7 +555,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     refreshV3UserRef.current = refreshV3User;
   }, [refreshV3User]);
 
-  // Socket & initial data load
   useEffect(() => {
     const pendingProgress = pendingProgressRef.current;
     socketService.init();
@@ -565,7 +564,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setFloodWait(fw.active ? fw : null);
     });
 
-    // Listen for queue updates from socket
     const unsubQueue = socketService.onQueueSnapshot((tasks) => {
       if (Array.isArray(tasks) && tasks.length > 0) {
         setUploadQueue((prevQueue) => mergeServerTaskIntoUploadQueue(prevQueue, tasks));
@@ -633,6 +631,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     });
 
+    let consecutiveProbeFailures = 0;
+    const probeBackend = async () => {
+      try {
+        await api.getAuthStatus();
+        consecutiveProbeFailures = 0;
+        setIsBackendConnected(true);
+      } catch {
+        consecutiveProbeFailures += 1;
+        if (consecutiveProbeFailures >= 3) {
+          setIsBackendConnected(false);
+        }
+      }
+    };
+
+    void probeBackend();
+    const probeTimer = window.setInterval(probeBackend, 5000);
+
     const initTimer = setTimeout(() => {
       void refreshV3UserRef.current();
     }, 0);
@@ -643,6 +658,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         window.clearTimeout(progressFlushTimerRef.current);
         progressFlushTimerRef.current = null;
       }
+      if (probeTimer) {
+        window.clearInterval(probeTimer);
+      }
       pendingProgress.clear();
       unsubConn();
       unsubFloodWait();
@@ -652,7 +670,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
-  // Persist upload queue metadata across reloads (throttled to avoid main-thread JSON serialization on every frame)
   const persistUploadQueueNow = useCallback((queue: UploadTask[]) => {
     try {
       const serializable = queue.map(({ file: _file, previewUrl: _previewUrl, isTransferring: _isTransferring, ...rest }) => rest);
@@ -689,7 +706,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [persistUploadQueueNow]);
 
-  // Reconcile queue with confirmed server tasks on mount and socket reconnect
   useEffect(() => {
     if (!authStatus?.authenticated && !isLocalNoAuth) return;
     let cancelled = false;
@@ -708,7 +724,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [authStatus?.authenticated, isLocalNoAuth, isSocketConnected]);
 
-  // Lightweight fallback poll while any server-side upload is active so progress never stalls if a socket frame is missed
   const hasActiveServerUploads = useMemo(
     () => uploadQueue.some((t) => Boolean(t.transferredToServer) && ACTIVE_UPLOAD_STATUSES.has(t.status)),
     [uploadQueue]
@@ -761,10 +776,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setMultiTenantModalOpen,
       isAuthLoading,
       authError,
-      selectedChat,
-      setSelectedChat,
       telemetry: null,
       isSocketConnected,
+      isBackendConnected,
+      setIsBackendConnected,
       floodWait,
       theme,
       setTheme,
@@ -774,6 +789,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       removeToast,
       uploadQueue,
       setUploadQueue,
+      selectedChat,
+      setSelectedChat,
     }),
     [
       activeTab,
@@ -794,6 +811,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       selectedChat,
       setSelectedChat,
       isSocketConnected,
+      isBackendConnected,
+      setIsBackendConnected,
       floodWait,
       theme,
       setTheme,

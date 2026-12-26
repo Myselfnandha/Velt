@@ -10,7 +10,7 @@
 
 ## Prebuilt Releases (GitHub Releases)
 
-Download the package for your platform from [GitHub Releases](https://github.com/Myselfnandha/Velt/releases/latest) and verify its checksum against `SHA256SUMS.txt`.
+Download the package for your platform from [GitHub Releases](https://github.com/Myselfnandha/TPot.G/releases/latest) and verify its checksum against `SHA256SUMS.txt`.
 
 ### Linux (`x86_64` & `arm64`)
 
@@ -75,7 +75,7 @@ docker compose up -d
 ## Building from Source
 
 ```bash
-git clone https://github.com/Myselfnandha/Velt.git
+git clone https://github.com/Myselfnandha/TPot.G.git
 cd T.pot.g
 cp .env.example .env
 # Set TG_API_ID and TG_API_HASH in .env
@@ -93,7 +93,7 @@ Open `http://127.0.0.1:8088` and connect your Telegram account via QR code or ph
 
 ## Enabling Optional LAN Access
 
-By default, Velt binds strictly to `127.0.0.1`. To access it from another device on your LAN:
-1. Set `HOST=0.0.0.0` in `.env` (or container environment) and restart Velt.
+By default, TPot.G binds strictly to `127.0.0.1`. To access it from another device on your LAN:
+1. Set `HOST=0.0.0.0` in `.env` (or container environment) and restart TPot.G.
 2. Open **Settings -> LAN Device Pairing** on the host and generate a 6-digit pairing code.
 3. Open `http://<host-lan-ip>:8088` on your phone/tablet and enter the pairing code.

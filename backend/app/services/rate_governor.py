@@ -36,13 +36,12 @@ class RateGovernor:
         self._cooldown_until: float = 0.0
         self._cooldown_reason: str = ""
         self._cooldown_event = asyncio.Event()
-        self._cooldown_event.set()  # Set means NOT cooling down (allowed to proceed)
+        self._cooldown_event.set()
         self._release_task: Optional[asyncio.Task] = None
 
-        # Token Bucket parameters
         self._capacity: float = burst_capacity
         self._tokens: float = burst_capacity
-        self._rate: float = initial_rate  # Tokens (1MB chunks) per second
+        self._rate: float = initial_rate
         self._min_rate: float = min_rate
         self._max_rate: float = max_rate
         self._target_time: float = time.monotonic()
@@ -65,6 +64,7 @@ class RateGovernor:
             bool(secondary_premium) if secondary_premium is not None else None,
             extras_tuple,
         )
+        # skip redundant reconfig so active aimd rate isn't reset on every health check
         if getattr(self, "_current_tier_state", None) == tier_state:
             return
         self._current_tier_state = tier_state
@@ -75,7 +75,6 @@ class RateGovernor:
         active_tiers.extend(extras_tuple)
 
         if len(active_tiers) > 1:
-            # Multi-Account Turbo Pooling: aggregate per-account capacity (up to 3 accounts)
             self._rate = sum(32.0 if prem else 16.0 for prem in active_tiers)
             self._min_rate = sum(16.0 if prem else 4.0 for prem in active_tiers)
             self._max_rate = sum(64.0 if prem else 30.0 for prem in active_tiers)
@@ -210,11 +209,13 @@ class RateGovernor:
                         else None
                     )
                     from app.task_utils import spawn_background_task
-                    spawn_background_task(
-                        rust_bridge.report_flood(acc_idx, cooldown_sec, tenant_id=t_uid),
-                        name=f"rust_report_flood_{acc_idx}",
-                        task_logger=logger,
-                    )
+                    if math.isfinite(cooldown_sec):
+                        safe_flood_seconds = max(0, int(math.ceil(cooldown_sec)))
+                        spawn_background_task(
+                            rust_bridge.report_flood(acc_idx, safe_flood_seconds, tenant_id=t_uid),
+                            name=f"rust_report_flood_{acc_idx}",
+                            task_logger=logger,
+                        )
                 except Exception:
                     pass
             if all_clients_in_pool and len(all_clients_in_pool) > 1:
@@ -231,25 +232,21 @@ class RateGovernor:
         self._cooldown_reason = reason
         self._cooldown_event.clear()
 
-        # Cancel any previous release task so stale timers cannot prematurely reopen gate
         if self._release_task and not self._release_task.done():
             self._release_task.cancel()
 
-        # Ensure single auto_release_gate loop is running to safely reopen gate across concurrent extensions
         try:
             loop = asyncio.get_running_loop()
             self._release_task = loop.create_task(self._auto_release_gate())
         except RuntimeError:
             pass
 
-        # Debounce: if multiple workers hit FloodWait during the same burst, avoid double backoff
         if (now_mono - self._last_flood_time) < 1.5:
             return
 
         self._total_flood_events += 1
         self._last_flood_time = now_mono
 
-        # Multiplicative decrease: halve target dispatch rate on FloodWait (AIMD)
         old_rate = self._rate
         self._rate = max(self._min_rate, self._rate * 0.5)
         self._tokens = 0.0
@@ -317,7 +314,6 @@ class RateGovernor:
                     except asyncio.TimeoutError:
                         pass
                 else:
-                    # Per-client cooldown isolated from global gate: sleep exact remaining time
                     await asyncio.sleep(rem)
         while self.is_cooling_down:
             mono = getattr(self, "_cooldown_until_mono", 0.0)
@@ -350,7 +346,6 @@ class RateGovernor:
           (-self._capacity), admitting legitimate seek keyframe chunks immediately (0ms delay) while
           deducting tokens so rapid repeated seeks cannot exceed account-level rate limits.
         """
-        # PRIORITY 1: Mandatory Cooldown Enforcement
         was_cooling = self.is_client_cooling_down(client) if client else self.is_cooling_down
         await self.wait_if_cooling_down(client=client)
         if was_cooling:
@@ -365,7 +360,6 @@ class RateGovernor:
         async with self._lock:
             now = time.monotonic()
 
-            # Additive increase: if running cleanly for >20s, gently probe higher
             if (now - self._last_flood_time > 30.0) and (now - self._last_ramp_time > 20.0):
                 if self._rate < self._max_rate:
                     self._rate = min(self._max_rate, self._rate + 0.5)
@@ -377,21 +371,17 @@ class RateGovernor:
                 self._target_time = now
 
             if is_seek:
-                # Bounded high-priority reservation: allow deficit down to -self._capacity
-                # Legitimate seeks admit with 0ms delay, but deduct tokens to protect account ceiling
                 max_overdraft = -self._capacity
                 if (self._tokens - tokens_needed) >= max_overdraft:
                     self._tokens -= tokens_needed
                     delay = 0.0
                 else:
-                    # Overdraft exhausted by rapid repeated seeks; bound delay to protect MTProto limit
                     self._tokens = max(-self._capacity - tokens_needed, self._tokens - tokens_needed)
                     chunk_interval = tokens_needed / self._rate
                     self._target_time = max(now, min(now + 0.5, (self._target_time if self._target_time > now else now) + chunk_interval))
                     raw_delay = self._target_time - now
                     delay = max(0.05, min(raw_delay, 0.5))
             elif is_emergency:
-                # Emergency recovery chunk: bounded overdraft so debt stays finite
                 self._tokens = max(-self._capacity, self._tokens - tokens_needed)
                 delay = 0.0
             elif self._tokens >= tokens_needed:
@@ -442,5 +432,4 @@ class RateGovernor:
         }
 
 
-# Global singleton rate governor
 rate_governor = RateGovernor()

@@ -14,7 +14,6 @@ import time
 import pytest
 from pathlib import Path
 
-# Ensure backend root is on sys.path
 BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
@@ -44,7 +43,6 @@ async def test_sfase_generation_cancels_superseded_in_flight_tasks():
     cid = "12345"
     mid = 999
 
-    # Gen 1 was at offset 0; task1 was a background prefetch chunk at offset 15MB
     g1 = engine.advance_seek_generation(cid, mid, 0)
     ckey1 = (cid, mid, 15 * 1024 * 1024)
     task1 = ChunkTask(ckey1, generation=g1, is_urgent=False)
@@ -56,11 +54,9 @@ async def test_sfase_generation_cancels_superseded_in_flight_tasks():
     task1.wire_task = wt1
     engine._chunk_task_registry[ckey1] = task1
 
-    # Now seek to offset 50MB (Gen 2)
     g2 = engine.advance_seek_generation(cid, mid, 50 * 1024 * 1024)
     assert g2 == 2
 
-    # task1 was superseded by Gen 2 and should have been cancelled immediately
     await asyncio.sleep(0.05)
     assert wt1.cancelled() or wt1.done()
     assert task1.future.cancelled() or task1.future.done()
@@ -69,12 +65,10 @@ async def test_sfase_generation_cancels_superseded_in_flight_tasks():
 @pytest.mark.asyncio
 async def test_sfase_rate_governor_urgent_seek_bypass():
     governor = RateGovernor(initial_rate=1.0, burst_capacity=1.0)
-    # Drain tokens
     governor._tokens = 0.0
     governor._target_time = time.monotonic() + 10.0
 
     t0 = time.monotonic()
-    # Urgent seek must bypass delay immediately
     await governor.acquire_chunk_slot(512 * 1024, is_seek=True)
     elapsed = time.monotonic() - t0
     assert elapsed < 0.05, f"Urgent seek took {elapsed}s; should have bypassed pacing delays"

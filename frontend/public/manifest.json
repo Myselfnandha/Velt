@@ -1,6 +1,6 @@
 {
-  "name": "Velt",
-  "short_name": "Velt",
+  "name": "TPot.G",
+  "short_name": "TPot.G",
   "description": "High-Performance MTProto Uploader, Channel Media Sniffer & Streaming Proxy for Telegram",
   "start_url": "/?pwa=1",
   "scope": "/",

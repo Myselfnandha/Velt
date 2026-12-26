@@ -153,7 +153,7 @@
                         android:id="@+id/tvShareAuthMessage"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Sign in to Velt before uploading."
+                        android:text="Sign in to TPot.G before uploading."
                         android:textColor="?attr/suiteTextPrimary"
                         android:textSize="13sp" />
 
@@ -163,7 +163,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:text="Open Velt" />
+                        android:text="Open TPot.G" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

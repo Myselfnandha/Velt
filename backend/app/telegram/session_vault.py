@@ -75,6 +75,7 @@ class SessionVaultRepository:
             )
             self.session.add(vault_entry)
         else:
+            # optimistic concurrency check prevents two refreshes from clobbering each other
             if expected_version is not None and vault_entry.session_version != expected_version:
                 raise VaultConcurrencyError(
                     f"Session version conflict: expected {expected_version}, but found {vault_entry.session_version}."

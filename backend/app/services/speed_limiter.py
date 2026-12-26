@@ -42,7 +42,6 @@ class SpeedLimiter:
             logger.info("Bandwidth Limiter disabled (Unlimited Gigabit/Fiber Mode).")
         else:
             self._limit_bytes_per_sec = val * 1024 * 1024
-            # Cap initial bucket to prevent burst surges
             if self._tokens == float("inf"):
                 self._tokens = 0.0
             else:
@@ -71,7 +70,6 @@ class SpeedLimiter:
                 elapsed = now - self._last_refill
                 self._last_refill = now
 
-                # Add accumulated tokens based on elapsed time
                 if elapsed > 0:
                     self._tokens = min(
                         self._limit_bytes_per_sec,
@@ -81,6 +79,7 @@ class SpeedLimiter:
                 if self._tokens >= remaining:
                     self._tokens -= remaining
                     return
+                # partial grant avoids holding the lock while waiting for the rest of a big chunk
                 if self._tokens > 0:
                     remaining -= self._tokens
                     self._tokens = 0.0
@@ -89,5 +88,4 @@ class SpeedLimiter:
             await asyncio.sleep(min(1.0, sleep_time))
 
 
-# Global singleton speed limiter
 speed_limiter = SpeedLimiter(limit_mb_s=0.0, load_persisted=True)

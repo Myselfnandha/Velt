@@ -28,7 +28,6 @@ SAFE_UPSTREAM_HEADERS = {
     "user-agent",
 }
 
-# Persistent HTTP client with connection pooling for sub-millisecond proxying
 _client: Optional[httpx.AsyncClient] = None
 
 def get_http_client() -> httpx.AsyncClient:
@@ -42,7 +41,6 @@ def get_http_client() -> httpx.AsyncClient:
     return _client
 
 
-# Headers to strip from Telegram server response to enable iframe embedding & clean delivery
 STRIP_RESPONSE_HEADERS = {
     "x-frame-options",
     "content-security-policy",
@@ -78,9 +76,7 @@ async def proxy_tgweb(flavor: str, subpath: str, request: Request):
     Strips X-Frame-Options and injects <base href> for HTML to ensure all assets
     route smoothly through this proxy origin.
     """
-    # Validate flavor ('k' is WebK, 'a' is WebA/WebZ)
     if flavor not in ("k", "a"):
-        # If someone calls /api/tgweb/assets/..., assume 'k'
         real_flavor = "k"
         real_subpath = f"{flavor}/{subpath}" if subpath else flavor
     else:
@@ -91,13 +87,11 @@ async def proxy_tgweb(flavor: str, subpath: str, request: Request):
     if request.url.query:
         target_url = f"{target_url}?{request.url.query}"
 
-    # Forward strictly safe, non-credential headers to Telegram upstream
     forward_headers = {}
     for h_name, h_val in request.headers.items():
         if h_name.lower() in SAFE_UPSTREAM_HEADERS:
             forward_headers[h_name] = h_val
 
-    # Set appropriate Referer and Origin for Telegram's upstream servers
     forward_headers["Referer"] = f"https://web.telegram.org/{real_flavor}/"
     forward_headers["Origin"] = "https://web.telegram.org"
 
@@ -113,13 +107,11 @@ async def proxy_tgweb(flavor: str, subpath: str, request: Request):
             content=req_body,
         )
 
-        # Build clean response headers
         resp_headers = {}
         for h_k, h_v in upstream_res.headers.items():
             if h_k.lower() not in STRIP_RESPONSE_HEADERS:
                 resp_headers[h_k] = h_v
 
-        # Restrict CORS headers exclusively to explicitly configured or loopback origins
         req_origin = request.headers.get("origin")
         if req_origin and (
             req_origin in CORS_ORIGINS
@@ -132,7 +124,7 @@ async def proxy_tgweb(flavor: str, subpath: str, request: Request):
 
         content_type = upstream_res.headers.get("content-type", "").lower()
 
-        # HTML modification: Inject <base href> and ServiceWorker registration tweaks if needed
+        # inject <base href> so relative webk/weba assets stay routed through our proxy
         if "text/html" in content_type:
             response_html = upstream_res.text
             base_tag = f'<base href="/api/tgweb/{real_flavor}/">'
@@ -140,12 +132,10 @@ async def proxy_tgweb(flavor: str, subpath: str, request: Request):
             if "<head>" in response_html:
                 response_html = response_html.replace("<head>", f"<head>\n    {base_tag}", 1)
             elif "<head " in response_html:
-                # If head tag has attributes
                 idx = response_html.find(">")
                 if idx != -1:
                     response_html = response_html[:idx+1] + f"\n    {base_tag}" + response_html[idx+1:]
 
-            # Remove any inline frame protection scripts if present
             return Response(
                 content=response_html,
                 status_code=upstream_res.status_code,
@@ -153,7 +143,6 @@ async def proxy_tgweb(flavor: str, subpath: str, request: Request):
                 headers=resp_headers
             )
 
-        # Non-HTML content (JS, CSS, images, fonts, WASM): return raw binary content
         return Response(
             content=upstream_res.content,
             status_code=upstream_res.status_code,

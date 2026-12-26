@@ -59,19 +59,15 @@ async def test_forged_loopback_headers_rejected_in_multitenant_mode(monkeypatch)
     monkeypatch.setenv("MULTI_TENANT_STREAMING_ENABLED", "true")
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client:
-        # Attack 1: X-Forwarded-For: 127.0.0.1
         res1 = await client.get("/dl/chat_hack/123", headers={"X-Forwarded-For": "127.0.0.1"})
         assert res1.status_code in (401, 403), f"Forged X-Forwarded-For was not rejected: {res1.status_code}"
 
-        # Attack 2: X-Real-IP: 127.0.0.1
         res2 = await client.get("/dl/chat_hack/123", headers={"X-Real-IP": "127.0.0.1"})
         assert res2.status_code in (401, 403), f"Forged X-Real-IP was not rejected: {res2.status_code}"
 
-        # Attack 3: CF-Connecting-IP: 127.0.0.1
         res3 = await client.get("/dl/chat_hack/123", headers={"CF-Connecting-IP": "127.0.0.1"})
         assert res3.status_code in (401, 403), f"Forged CF-Connecting-IP was not rejected: {res3.status_code}"
 
-        # Attack 4: Spoofed local host header + X-Forwarded-For
         res4 = await client.get("/dl/chat_hack/123", headers={
             "Host": "localhost:8088",
             "X-Forwarded-For": "127.0.0.1, 203.0.113.195"
@@ -91,7 +87,6 @@ async def test_session_token_validation_and_expiry(monkeypatch):
     async with create_test_session() as (session, session_factory):
         monkeypatch.setattr("app.db.session.get_sessionmaker", lambda: session_factory)
 
-        # Create user & device
         user, _ = await IdentityService.register_user(session, "tenant_audit_user", "password123")
         device, _, _ = await DeviceService.register_or_resolve_device(
             session=session,
@@ -101,7 +96,6 @@ async def test_session_token_validation_and_expiry(monkeypatch):
         )
         await session.commit()
 
-        # Create valid session
         raw_token, app_sess = await SessionService.create_session(
             session=session,
             user_id=user.id,
@@ -110,12 +104,10 @@ async def test_session_token_validation_and_expiry(monkeypatch):
         )
         await session.commit()
 
-        # 1. Tampered Bearer token
         tampered_token = raw_token[:-6] + "xxxxxx"
         principal_tampered = await SessionService.validate_session(session, tampered_token)
         assert principal_tampered is None, "Tampered token was accepted as valid principal"
 
-        # 2. Revoked session
         await SessionService.revoke_session(session, app_sess.id, user.id)
         await session.commit()
 
@@ -149,16 +141,13 @@ async def test_device_revocation_invalidates_active_sessions(monkeypatch):
         )
         await session.commit()
 
-        # Verify active session resolves
         p = await SessionService.validate_session(session, raw_tok)
         assert p is not None
         assert p.user_id == user.id
 
-        # Now revoke the device
         await DeviceService.revoke_device(session, user.id, device.id)
         await session.commit()
 
-        # Session token for revoked device must now fail validation!
         p_after = await SessionService.validate_session(session, raw_tok)
         assert p_after is None, "Active session survived device revocation!"
 
@@ -189,7 +178,6 @@ async def test_telegram_account_relink_required_enforcement(monkeypatch):
         principal = Principal(user_id=user.id, role="member", device_id=device.id)
         manager = MultiTenantTelegramManager(idle_timeout_seconds=60)
 
-        # Flag account as relink_required
         await tg_repo.update_status(acc.id, user.id, "relink_required")
         await session.commit()
 

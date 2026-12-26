@@ -47,6 +47,7 @@ impl AntiBanPacer {
     }
 
     async fn get_bucket(&self, tenant_id: &str, account_idx: usize) -> Arc<TokenBucket> {
+        // evict idle non-default buckets under pressure so tenant churn can't grow memory forever
         let key = (tenant_id.to_string(), account_idx);
         {
             let map = self.scoped_buckets.read().await;
@@ -180,6 +181,7 @@ impl AntiBanPacer {
                 map.retain(|_, v| *v > now);
             }
             map.entry(key.clone())
+                // never let a shorter flood wait shrink an active longer cooldown
                 .and_modify(|existing| {
                     if until > *existing {
                         *existing = until;
@@ -253,7 +255,6 @@ mod tests {
     async fn test_antiban_pacer_flood_cooldown_preserves_longest_wait() {
         let pacer = AntiBanPacer::new(10.0, 20.0);
         pacer.report_flood_wait_scoped("tenant_a", 1, 10).await;
-        // Shorter flood wait must not shrink an active longer cooldown
         pacer.report_flood_wait_scoped("tenant_a", 1, 1).await;
         tokio::time::sleep(Duration::from_millis(1200)).await;
         assert!(pacer.is_account_cooling_scoped("tenant_a", 1).await);

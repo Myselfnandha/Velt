@@ -20,6 +20,7 @@ import androidx.work.WorkerParameters
 import com.tgpowersuite.app.R
 import com.tgpowersuite.app.TgPowerApp
 import com.tgpowersuite.app.core.CoreMessage
+import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -45,7 +46,9 @@ class SnifferWatchlistWorker(
             return Result.retry()
         }
 
-        val authorized = runCatching { api.getAccounts().any { it.authorized } }.getOrDefault(false)
+        val authorized = runCatching { api.getAccounts().any { it.authorized } }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrDefault(false)
         if (!authorized) return Result.success()
 
         var totalNewDetections = 0
@@ -54,7 +57,9 @@ class SnifferWatchlistWorker(
 
         for (rule in rules) {
             val targetChats = if (rule.chatId == 0L) {
-                runCatching { api.getDialogs(limit = 30) }.getOrNull().orEmpty()
+                runCatching { api.getDialogs(limit = 30) }
+                    .onFailure { if (it is CancellationException) throw it }
+                    .getOrNull().orEmpty()
                     .map { it.chatId to it.title }
             } else {
                 listOf(rule.chatId to rule.chatTitle)
@@ -69,7 +74,8 @@ class SnifferWatchlistWorker(
                         offsetId = 0L,
                         filter = "all",
                     )
-                }.getOrNull() ?: continue
+                }.onFailure { if (it is CancellationException) throw it }
+                    .getOrNull() ?: continue
 
                 for (msg in messages) {
                     if (msg.messageId > maxSeenId) {

@@ -37,6 +37,7 @@ async def issue_playback_grant(
     Issues a cryptographically signed, time-limited, revocable Playback Grant
     scoped to the requesting user and designated media item.
     """
+    # verify the caller actually owns the requested account before binding a grant to it
     if req.account_id is not None:
         from app.services.peer_identity import authorize_account_scope
 
@@ -60,7 +61,6 @@ async def issue_playback_grant(
         ttl_seconds=req.ttl_seconds
     )
     norm_chat = normalize_chat_id(req.chat_id)
-    # Extract grant_id from token
     grant_info = playback_grant_service.verify_grant(
         token=token,
         chat_id=req.chat_id,

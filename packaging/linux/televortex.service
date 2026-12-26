@@ -1,5 +1,5 @@
 [Unit]
-Description=Velt — Local-First Telegram Media Streaming & Cinema Suite
+Description=TPot.G — Local-First Telegram Media Streaming & Cinema Suite
 After=network-online.target
 Wants=network-online.target
 

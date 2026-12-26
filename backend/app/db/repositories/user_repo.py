@@ -163,8 +163,8 @@ class UserRepository(BaseRepository[AppUser]):
             .values(revoked_at=utc_now())
         )
         res = await self.session.execute(stmt)
-        # Also revoke all active sessions associated with this device
         if res.rowcount > 0:
+            # cascade session revocation so revoked devices lose access immediately
             sess_stmt = (
                 update(AppSession)
                 .where(

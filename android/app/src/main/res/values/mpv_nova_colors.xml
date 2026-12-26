@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Midnight Emerald palette aligned with TvPlayerScreen / TPotTheme -->
+    <color name="mpv_nova_bg_root">#060E10</color>
+    <color name="mpv_nova_bg_surface">#0E1A1D</color>
+    <color name="mpv_nova_bg_surface_alt">#152529</color>
+    <color name="mpv_nova_border_subtle">#4D1E4D48</color>
+    <color name="mpv_nova_border_glass">#33FFFFFF</color>
+    <color name="mpv_nova_accent">#21C8AB</color>
+    <color name="mpv_nova_accent_bright">#65EBD4</color>
+    <color name="mpv_nova_accent_dim">#0B2E26</color>
+    <color name="mpv_nova_on_accent">#060E10</color>
+    <color name="mpv_nova_amber">#F59E0B</color>
+    <color name="mpv_nova_danger">#EF4444</color>
+    <color name="mpv_nova_text_primary">#F1FAF6</color>
+    <color name="mpv_nova_text_secondary">#A1BAC0</color>
+    <color name="mpv_nova_text_muted">#88A3AB</color>
+    <color name="mpv_nova_scrim_top">#CC060E10</color>
+    <color name="mpv_nova_scrim_top_mid">#59060E10</color>
+    <color name="mpv_nova_scrim_bottom">#E6060E10</color>
+    <color name="mpv_nova_scrim_bottom_mid">#8C060E10</color>
+    <color name="mpv_nova_control_bg">#D90E1A1D</color>
+    <color name="mpv_nova_glass_bg">#B80E1A1D</color>
+    <color name="mpv_nova_focus_fill">#2E21C8AB</color>
+    <color name="mpv_nova_track_bg">#3DFFFFFF</color>
+    <color name="mpv_nova_track_buffered">#6BFFFFFF</color>
+    <color name="mpv_nova_badge_neutral_bg">#24FFFFFF</color>
+    <color name="mpv_nova_badge_neutral_border">#38FFFFFF</color>
+    <color name="mpv_nova_badge_accent_border">#8065EBD4</color>
+</resources>

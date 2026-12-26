@@ -79,6 +79,7 @@ async def _cleanup_transmux_entry(entry: Any) -> None:
         proc, stop_ev, f_task, s_task = entry, None, None, None
     if stop_ev is not None:
         stop_ev.set()
+    # kill + reap with short timeouts so a wedged ffmpeg doesn't stall shutdown
     for t in (f_task, s_task):
         if t is not None and not t.done():
             t.cancel()
@@ -130,6 +131,7 @@ class StreamIteratorHandle:
                 await asyncio.wait_for(asyncio.shield(self.task), timeout=1.5)
             except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
                 pass
+        # skip async generator close if already running or closed to avoid RuntimeError
         if self.it is not None and hasattr(self.it, "aclose"):
             try:
                 if inspect.getasyncgenstate(self.it) in (inspect.AGEN_CREATED, inspect.AGEN_SUSPENDED):
@@ -229,7 +231,6 @@ def parse_http_range(range_header: str, file_size: int) -> Tuple[int, int, int, 
         return 0, file_size - 1, 200, None
 
     if file_size <= 0:
-        # RFC 9110 Section 14.1.2: Any range on a 0-length representation is unsatisfiable
         return 0, 0, 416, Response(
             status_code=416,
             headers={
@@ -255,10 +256,6 @@ def parse_http_range(range_header: str, file_size: int) -> Tuple[int, int, int, 
             headers={"Content-Range": f"bytes */{file_size}", "Accept-Ranges": "bytes"}
         )
 
-    # Multi-range handling per RFC 9110 Section 14.2:
-    # If the server does not support multipart/byteranges, it MAY ignore the Range header
-    # and serve the full content with HTTP 200 OK, provided at least one requested range is satisfiable.
-    # If ALL requested ranges are unsatisfiable or malformed, return 416 Range Not Satisfiable.
     if "," in ranges_spec:
         parts = [p.strip() for p in ranges_spec.split(",") if p.strip()]
         if not parts:
@@ -291,7 +288,6 @@ def parse_http_range(range_header: str, file_size: int) -> Tuple[int, int, int, 
                         break
 
         if has_satisfiable:
-            # Ignore Range header for multi-range and return full representation (200 OK)
             return 0, file_size - 1, 200, None
         else:
             return 0, file_size - 1, 416, Response(
@@ -299,8 +295,6 @@ def parse_http_range(range_header: str, file_size: int) -> Tuple[int, int, int, 
                 headers={"Content-Range": f"bytes */{file_size}", "Accept-Ranges": "bytes"}
             )
 
-    # Single range handling
-    # Case 1: Suffix range bytes=-500 (last 500 bytes of the file)
     suffix_match = re.fullmatch(r"-(\d+)", ranges_spec)
     if suffix_match:
         suffix_len = int(suffix_match.group(1))
@@ -313,7 +307,6 @@ def parse_http_range(range_header: str, file_size: int) -> Tuple[int, int, int, 
         end = file_size - 1
         return start, end, 206, None
 
-    # Case 2: Standard range bytes=start-end or bytes=start-
     std_match = re.fullmatch(r"(\d+)-(\d*)", ranges_spec)
     if not std_match:
         return 0, file_size - 1, 416, Response(
@@ -324,7 +317,6 @@ def parse_http_range(range_header: str, file_size: int) -> Tuple[int, int, int, 
     start = int(std_match.group(1))
     end_str = std_match.group(2)
 
-    # Unsatisfiable if start is past EOF
     if start >= file_size:
         return 0, file_size - 1, 416, Response(
             status_code=416,
@@ -373,7 +365,6 @@ async def prewarm_media_stream(client, chat_id: Union[str, int], message_id: int
         norm_chat_id = StreamSlidingBuffer._canonical_cid(clean_chat_id)
         media_key = (str(t_uid or "default"), norm_chat_id, message_id)
 
-        # 0. Prewarm Rust foreign-DC auth immediately (fire-and-forget)
         try:
             f_info = utils._get_file_info(message.media) if hasattr(message, "media") else None
             media_dc_id = getattr(f_info, "dc_id", None)
@@ -389,7 +380,6 @@ async def prewarm_media_stream(client, chat_id: Union[str, int], message_id: int
         except Exception:
             pass
 
-        # 1. Prewarm head buffer (first 1MB) + tail (handled inside stream_buffer.prewarm_media)
         existing_prewarm = _ACTIVE_PREFETCH_TASKS.get(media_key)
         if existing_prewarm and not existing_prewarm.done():
             return
@@ -437,15 +427,15 @@ def compute_dynamic_align_unit(file_size: int, start: int, length: int, user_age
     is_download_manager = any(dm in ua for dm in ("fdm", "aria2", "idm", "wget", "curl", "freedownloadmanager", "libcurl", "persepolis", "kget", "neatdm"))
 
     if length <= 2 * 1024 * 1024:
-        return 128 * 1024  # 128 KB for ultra-fast <50ms header/keyframe response
+        return 128 * 1024
 
     if start > 0 and not is_download_manager:
         if length <= 8 * 1024 * 1024:
-            return 256 * 1024  # 256 KB for instant keyframe scrubbing
+            return 256 * 1024
         return 512 * 1024
 
     if is_download_manager and length > 16 * 1024 * 1024:
-        return 512 * 1024  # Capped at 512 KB to avoid 1 MiB MessageContainer panic
+        return 512 * 1024
 
     return 512 * 1024
 
@@ -465,14 +455,12 @@ async def handle_proxy_download(
 
     t_admission = time.monotonic()
 
-    # Resolve Tenant Context if v3 session or Playback Grant is present
     from app.auth import _get_verified_principal
     principal = _get_verified_principal(request)
     raw_grant = getattr(getattr(request, "state", None), "grant", None)
     grant = raw_grant if (raw_grant is not None and isinstance(getattr(raw_grant, "user_id", None), (str, uuid.UUID))) else None
     tenant_user_id = principal.user_id if principal else (grant.user_id if grant else None)
 
-    # Defense-in-depth: enforce playback token validity even if middleware was bypassed
     grant_token = None
     try:
         grant_token = request.query_params.get("grant") or request.query_params.get("playback_token")
@@ -523,7 +511,6 @@ async def handle_proxy_download(
             is_mt = MULTI_TENANT_STREAMING_ENABLED or os.getenv("MULTI_TENANT_STREAMING_ENABLED", "").lower() in ("true", "1", "yes")
             if is_mt:
                 raise HTTPException(status_code=401, detail="Authentication required: No tenant session or playback grant provided.")
-            # Give client up to 10s to reconnect if network interface is switching (e.g. WiFi to Hotspot/Cellular)
             connected = await TelegramClientManager.ensure_connected(timeout=10.0)
             client = await TelegramClientManager.get_client()
             is_auth = await client.is_user_authorized() if (client and hasattr(client, "is_user_authorized")) else await TelegramClientManager.is_authorized()
@@ -664,7 +651,6 @@ async def handle_proxy_download(
     elif hasattr(message.file, "mime_type") and message.file.mime_type:
         content_type = message.file.mime_type
 
-    # RFC 5987 / 6266 standard content disposition: ASCII fallback + UTF-8 percent-encoded filename
     safe_ascii = re.sub(r'[^\x20-\x7E]', '_', clean_name).replace('"', '\\"')
     safe_utf8 = urllib.parse.quote(clean_name, encoding="utf-8")
     content_disp = f'inline; filename="{safe_ascii}"; filename*=UTF-8\'\'{safe_utf8}'
@@ -746,7 +732,6 @@ async def handle_proxy_download(
             range_start=start,
         )
 
-    # 1. Check if complete media file is in local cache -> Instant <1ms serve
     cached_file = stream_cache_service.get_cached_file(str(chat_id), message_id, user_id=tenant_user_id)
     if cached_file and cached_file.exists() and cached_file.stat().st_size == file_size:
         logger.info(f"STREAM [{clean_name}] Local disk cache hit: {cached_file.name} (serving {length:,}B from offset {start:,})")
@@ -777,7 +762,6 @@ async def handle_proxy_download(
             headers=headers
         )
 
-    # Pure Direct Zero-Disk Stream Pipeline (Zero background downloads, zero disk writes)
     client_name = user_agent.split()[0] if user_agent else "Client"
     logger.info(
         f"STREAM [{clean_name}] Incoming stream request from {client_name}: "
@@ -834,7 +818,6 @@ async def handle_proxy_download(
         dc_id = media_dc_id or getattr(getattr(client, "session", None), "dc_id", 5)
         file_loc = getattr(file_info, "location", None) if file_info else None
         if file_loc:
-            # Join an already in-flight aligned fetch from StreamEngine if present for this slice
             joined_slice = await stream_engine.try_join_inflight_slice(
                 norm_chat_id, message_id, aligned_offset, start, length, tenant_id=str(tenant_user_id or "default")
             )
@@ -910,7 +893,18 @@ async def handle_proxy_download(
                                     if len(probe_slice) == length:
                                         return Response(content=probe_slice, status_code=status_code, headers=headers)
                     except Exception as r_probe_err:
+                        if is_media_player:
+                            logger.warning(f"Rust-only VLC probe failed (no Telethon fallback): {r_probe_err}")
+                            raise HTTPException(
+                                status_code=503,
+                                detail="Rust streaming core unavailable for media player probe.",
+                            ) from r_probe_err
                         logger.debug(f"Rust direct probe fallback: {r_probe_err}")
+            if is_media_player:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Rust streaming core required for media player probe.",
+                )
 
             try:
                 if rate_governor.is_client_cooling_down(client):
@@ -983,8 +977,6 @@ async def handle_proxy_download(
     )
 
     if curr_task and is_media_player and is_playback_stream:
-        # RC-001: Only cancel genuinely superseded PLAYBACK streams within this tenant/account/session.
-        # Concurrent metadata probes and independent players must coexist independently.
         superseded_any = False
         for sk, old_h in list(_ACTIVE_STREAM_ITERS.items()):
             if (
@@ -1023,7 +1015,6 @@ async def handle_proxy_download(
     _ACTIVE_STREAM_ITERS[session_key] = handle
 
     async def stream_wrapper():
-        # RC-007: Store actual StreamingResponse iteration task, NOT the exited route handler task
         streaming_task = asyncio.current_task()
         handle.task = streaming_task
         if is_playback_stream:
@@ -1134,11 +1125,6 @@ async def handle_proxy_download(
             return
         finally:
             stop_event.set()
-            # RC-004 Safe & Complete Teardown:
-            # - AGEN_CREATED: instantiated but never entered
-            # - AGEN_SUSPENDED: suspended at yield (e.g. after loop break or external task cancellation)
-            # Both must be explicitly aclosed to run the generator's finally blocks immediately.
-            # Never aclose if AGEN_RUNNING to avoid concurrent invocation collisions.
             for active_gen in (gen, handle.it):
                 if active_gen is not None and hasattr(active_gen, "aclose"):
                     try:
@@ -1187,7 +1173,6 @@ async def handle_transmux_stream(
     Remuxes MKV, AVI, TS, and AC3/DTS containers into fragmented MP4 chunks.
     If cached on local disk, runs FFmpeg directly against local file (<10ms start & instant seeks).
     """
-    # Resolve Tenant Context if v3 session or Playback Grant is present
     client, principal, grant, tenant_user_id = await _resolve_streaming_client(request, chat_id, message_id, enforce_mt_guard=True)
     t_uid_str = str(tenant_user_id) if tenant_user_id else None
 
@@ -1235,7 +1220,6 @@ async def handle_transmux_stream(
             "Accept-Ranges": "none",
         })
 
-    # Check local cache
     cached_file = stream_cache_service.get_cached_file(str(chat_id), message_id, user_id=tenant_user_id)
     has_valid_cache = bool(cached_file and cached_file.exists() and (file_size <= 0 or cached_file.stat().st_size == file_size))
     input_target = str(cached_file) if has_valid_cache else "pipe:0"
@@ -1346,7 +1330,6 @@ async def handle_transmux_stream(
     tenant_id = str(tenant_user_id or "default")
     account_id = str(getattr(grant, "account_id", None) or "default")
 
-    # Feeder task: streams from Telegram via SFASE/Rust engine with media-player priority and pipes to proc.stdin
     async def feed_stdin():
         if input_target != "pipe:0" or not proc.stdin:
             return
@@ -1513,7 +1496,6 @@ async def _probe_media_streams_impl(
     if not message or not message.media:
         raise HTTPException(status_code=404, detail="Media not found.")
 
-    # Check local disk cache -> RAM sliding buffer -> stream_engine before raw iter_download
     file_size = int(getattr(getattr(message, "file", None), "size", 0) or 0)
     norm_chat_id = StreamSlidingBuffer._canonical_cid(clean_chat_id)
     cached_file = stream_cache_service.get_cached_file(str(chat_id), message_id, user_id=tenant_user_id)

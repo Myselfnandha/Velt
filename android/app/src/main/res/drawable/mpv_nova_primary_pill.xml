@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Focused: outer bright white ring + inner dark separator + emerald fill -->
+    <item android:state_focused="true">
+        <layer-list>
+            <item>
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/mpv_nova_bg_root" />
+                    <stroke
+                        android:width="2.5dp"
+                        android:color="@color/mpv_nova_text_primary" />
+                    <corners android:radius="12dp" />
+                </shape>
+            </item>
+            <item
+                android:bottom="4dp"
+                android:left="4dp"
+                android:right="4dp"
+                android:top="4dp">
+                <shape android:shape="rectangle">
+                    <solid android:color="@color/mpv_nova_accent_bright" />
+                    <corners android:radius="8dp" />
+                </shape>
+            </item>
+        </layer-list>
+    </item>
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/mpv_nova_accent" />
+            <stroke
+                android:width="2dp"
+                android:color="@color/mpv_nova_text_primary" />
+            <corners android:radius="10dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/mpv_nova_accent" />
+            <stroke
+                android:width="1dp"
+                android:color="@color/mpv_nova_accent_bright" />
+            <corners android:radius="10dp" />
+        </shape>
+    </item>
+</selector>

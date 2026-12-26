@@ -18,7 +18,7 @@ from app.auth_v3.models import Principal
 
 logger = logging.getLogger("session_service")
 
-SESSION_TTL_HOURS = int(os.getenv("APP_SESSION_TTL_HOURS", "168"))  # 7 days
+SESSION_TTL_HOURS = int(os.getenv("APP_SESSION_TTL_HOURS", "168"))
 COOKIE_NAME = "tg_session"
 IS_PRODUCTION = (
     os.getenv("ENVIRONMENT", "").lower() in ("production", "prod")
@@ -72,19 +72,17 @@ class SessionService:
         if not app_sess:
             return None
 
-        # Verify device validity if attached
         is_device_verified = True
         if app_sess.device_id:
             device = await user_repo.get_device(app_sess.device_id, app_sess.user_id)
             if not device or device.revoked_at is not None:
-                # Device was revoked - session is invalid
                 return None
             is_device_verified = device.verified_at is not None
-            # Debounce device last_seen_at writes (every 5 minutes) to prevent SQLite write-lock contention on every request
             now = utc_now()
             last_seen = device.last_seen_at
             if last_seen is not None and last_seen.tzinfo is None:
                 last_seen = last_seen.replace(tzinfo=timezone.utc)
+            # avoid hammering the db on every media chunk request
             if last_seen is None or (now - last_seen).total_seconds() > 300:
                 await user_repo.update_device_seen(device.id)
 
@@ -142,6 +140,7 @@ class SessionService:
         ttl_hours: int = SESSION_TTL_HOURS,
         secure: Optional[bool] = None,
     ) -> None:
+        # force Secure cookies in production even if the caller didn't detect https
         is_secure = IS_PRODUCTION if secure is None else (IS_PRODUCTION or bool(secure))
         response.set_cookie(
             key=COOKIE_NAME,

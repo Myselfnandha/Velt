@@ -1,0 +1,114 @@
+{
+  "status": "PASS",
+  "pid_start": 8286,
+  "pid_end": 8286,
+  "mem_start": {
+    "pss_mb": 127.8,
+    "rss_mb": 263.9,
+    "native_mb": 12.8,
+    "dalvik_mb": 11.1,
+    "threads": 52
+  },
+  "mem_before_20_cycles": {
+    "pss_mb": 164.3,
+    "rss_mb": 311.4,
+    "native_mb": 33.9,
+    "dalvik_mb": 9.9,
+    "threads": 57
+  },
+  "mem_after_20_cycles": {
+    "pss_mb": 165.8,
+    "rss_mb": 313.2,
+    "native_mb": 34.3,
+    "dalvik_mb": 10.3,
+    "threads": 57
+  },
+  "scenarios": [
+    {
+      "scenario": "media_a_to_b_exo",
+      "pid": 8286,
+      "same_pid": true,
+      "delta": {
+        "on_new_intent": 1,
+        "exo_released": 1,
+        "mpv_released": 0,
+        "crashes": 0,
+        "anrs": 0
+      }
+    },
+    {
+      "scenario": "exo_to_libmpv",
+      "pid": 8286,
+      "same_pid": true,
+      "delta": {
+        "on_new_intent": 1,
+        "exo_released": 1,
+        "mpv_released": 0,
+        "crashes": 0,
+        "anrs": 0
+      }
+    },
+    {
+      "scenario": "libmpv_to_exo",
+      "pid": 8286,
+      "same_pid": true,
+      "delta": {
+        "on_new_intent": 1,
+        "exo_released": 0,
+        "mpv_released": 1,
+        "crashes": 0,
+        "anrs": 0
+      }
+    },
+    {
+      "scenario": "rapid_5_switches",
+      "pid": 8286,
+      "same_pid": true,
+      "delta": {
+        "on_new_intent": 5,
+        "exo_released": 3,
+        "mpv_released": 2,
+        "crashes": 0,
+        "anrs": 0
+      }
+    },
+    {
+      "scenario": "switch_during_buffering",
+      "pid": 8286,
+      "same_pid": true,
+      "delta": {
+        "on_new_intent": 2,
+        "exo_released": 1,
+        "mpv_released": 1,
+        "crashes": 0,
+        "anrs": 0
+      }
+    },
+    {
+      "scenario": "switch_during_seeking",
+      "pid": 8286,
+      "same_pid": true,
+      "delta": {
+        "on_new_intent": 1,
+        "exo_released": 1,
+        "mpv_released": 0,
+        "crashes": 0,
+        "anrs": 0
+      }
+    }
+  ],
+  "cycles_20_delta": {
+    "on_new_intent": 20,
+    "exo_released": 10,
+    "mpv_released": 10,
+    "crashes": 0,
+    "anrs": 0
+  },
+  "totals": {
+    "on_new_intent": 31,
+    "exo_released": 17,
+    "mpv_released": 15,
+    "crashes": 0,
+    "anrs": 0
+  }
+}

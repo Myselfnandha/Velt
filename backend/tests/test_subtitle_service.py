@@ -72,7 +72,6 @@ async def test_extract_embedded_subtitles(tmp_path):
         async def fake_create_subprocess_exec(*args, **kwargs):
             if args[0] == "ffprobe":
                 return mock_proc_probe
-            # ffmpeg command: create dummy output file
             out_file = Path(args[-1])
             out_file.write_text("1\n00:00:01,000 --> 00:00:04,000\nVanakkam\n")
             return mock_proc_extract

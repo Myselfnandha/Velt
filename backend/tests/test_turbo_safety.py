@@ -44,7 +44,6 @@ async def test_duplicate_forward_skipped():
 
     w1 = _make_worker(uuid.uuid4(), 1001, "primary", has_media=True)
     w2 = _make_worker(uuid.uuid4(), 1002, "secondary", has_media=False)
-    # After forwarding once, w2's Saved Messages ("me") returns the forwarded media
     fwd_doc = SimpleNamespace(id=1, access_hash=2, file_reference=b"ref", dc_id=5, size=1024)
     fwd_msg = SimpleNamespace(id=777, media=SimpleNamespace(document=fwd_doc))
     w2.client.get_messages = AsyncMock(side_effect=lambda peer, ids=None: fwd_msg if peer == "me" else None)
@@ -89,13 +88,11 @@ def test_forwarded_cache_lru_bound_enforced():
     assert pool._forwarded_cache_max == 5000
 
     for i in range(MAX_FORWARDED_CACHE_ENTRIES + 50):
-        # Touch key 0 before it would be evicted to verify true LRU behavior
         if i == MAX_FORWARDED_CACHE_ENTRIES:
             assert pool._get_cached_forwarded_msg(("chat", 0, acct_id)) == 1000
         pool._cache_forwarded_msg(("chat", i, acct_id), 1000 + i)
 
     assert len(pool._forwarded_cache) == MAX_FORWARDED_CACHE_ENTRIES
-    # Key 0 was touched at i=5000 so it survived; key 1 was evicted
     assert ("chat", 0, acct_id) in pool._forwarded_cache
     assert ("chat", 1, acct_id) not in pool._forwarded_cache
 

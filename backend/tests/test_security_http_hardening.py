@@ -25,7 +25,6 @@ def test_playback_grant_service_durable_revocation_across_restart(tmp_path):
     assert svc1.revoke_grant(other_uid, verified.grant_id) is False
     assert svc1.revoke_grant(uid, verified.grant_id) is True
 
-    # Simulate fresh process restart reading same DB
     svc2 = PlaybackGrantService(default_ttl_seconds=3600, db_path=db_file)
     assert svc2.verify_grant(tok, "-100123456", 42, operation="stream") is None
 
@@ -95,7 +94,6 @@ def test_proxy_dl_empty_file_and_if_range_http_date():
         assert r_get.headers["Content-Length"] == "0"
         assert r_get.content == b""
 
-    # Non-empty file If-Range HTTP-date check on HEAD
     fake_doc_nonempty = Document(
         id=2, access_hash=3, file_reference=b"ref2", date=datetime(2026, 12, 1, 12, 0, 0, tzinfo=timezone.utc),
         mime_type="video/mp4", size=1000, dc_id=5, thumbs=None, video_thumbs=None, attributes=[],

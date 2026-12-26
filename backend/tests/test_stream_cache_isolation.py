@@ -37,15 +37,12 @@ def test_tenant_cache_slice_isolation(cache_mgr):
     tenant_b_prefix = f"tenant_{uuid.uuid4().hex[:6]}"
     media_id = 999888
 
-    # User A puts a slice
     slice_data_a = b"USER_A_PRIVATE_MEDIA_STREAM_DATA_00000000"
     cache_mgr.put_slice(tenant_a_prefix, media_id, 0, slice_data_a)
 
-    # User B puts a slice with same media_id
     slice_data_b = b"USER_B_DIFFERENT_MEDIA_CONTENT_111111111"
     cache_mgr.put_slice(tenant_b_prefix, media_id, 0, slice_data_b)
 
-    # Verify retrieval isolation
     retrieved_a = cache_mgr.get_slice(tenant_a_prefix, media_id, 0, len(slice_data_a))
     retrieved_b = cache_mgr.get_slice(tenant_b_prefix, media_id, 0, len(slice_data_b))
 

@@ -12,6 +12,8 @@ class TPotThemeModeTest {
         assertEquals(TPotThemeMode.DARK, TPotThemeMode.fromKey("midnight_obsidian"))
         assertEquals(TPotThemeMode.CRIMSON_NEON, TPotThemeMode.fromKey("crimson_neon"))
         assertEquals(TPotThemeMode.CYBER_EMERALD, TPotThemeMode.fromKey("cyber_emerald"))
+        assertEquals(TPotThemeMode.TEAL_LIBRARY, TPotThemeMode.fromKey("teal_library"))
+        assertEquals(TPotThemeMode.PURE_BLACK, TPotThemeMode.fromKey("pure_black"))
 
         assertEquals(TPotThemeMode.CYBER_EMERALD, TPotThemeMode.fromKey(null))
         assertEquals(TPotThemeMode.CYBER_EMERALD, TPotThemeMode.fromKey(""))

@@ -6,7 +6,8 @@ import logging
 from pathlib import Path
 from typing import Optional, Union
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
+from app.auth import verify_auth
 from telethon import utils
 from telethon.tl.types import Photo, PhotoSize, PhotoSizeProgressive, PhotoStrippedSize, PhotoCachedSize
 
@@ -59,6 +60,7 @@ async def search_web_poster(raw_name: str) -> Optional[bytes]:
 
         import urllib.parse
         import httpx
+        # disable redirects and validate every poster url to block ssrf
         async with httpx.AsyncClient(timeout=3.0, follow_redirects=False) as http_client:
             for q in queries:
                 for cat in categories:
@@ -114,8 +116,8 @@ async def _resolve_thumb_client(request: Optional[Request]):
     return await TelegramClientManager.get_client(), None
 
 
-@router.get("/dl/{chat_id}/{message_id}/thumb")
-@router.get("/stream/{chat_id}/{message_id}/thumb")
+@router.get("/dl/{chat_id}/{message_id}/thumb", dependencies=[Depends(verify_auth)])
+@router.get("/stream/{chat_id}/{message_id}/thumb", dependencies=[Depends(verify_auth)])
 async def get_media_thumbnail(chat_id: str, message_id: int, request: Request = None):
     """Fetches and caches the preview thumbnail for a Telegram video/document with multi-alias lookups."""
     clean_chat_id: Union[int, str] = chat_id
@@ -129,7 +131,6 @@ async def get_media_thumbnail(chat_id: str, message_id: int, request: Request = 
     tenant_prefix = f"u_{sanitize_safe_id(tenant_user_id)}_" if tenant_user_id else ""
     thumb_root = Path(_THUMB_CACHE_DIR).resolve()
 
-    # 1. Resolve candidate cache filenames across all Telegram ID formats (strictly scoped by tenant & safe path)
     from app.services.peer_identity import resolve_authorized_account_id
     my_id = await resolve_authorized_account_id(client, allow_rpc=False) if client else None
     if not my_id and not tenant_user_id:
@@ -147,6 +148,7 @@ async def get_media_thumbnail(chat_id: str, message_id: int, request: Request = 
         if my_id:
             candidates.append(f"{tenant_prefix}{sanitize_safe_id(my_id)}_{message_id}.jpg")
 
+    # check both bare and -100-prefixed ids because telegram callers aren't consistent
     str_cid = str(clean_chat_id)
     if str_cid.startswith("-100"):
         candidates.append(f"{tenant_prefix}{sanitize_safe_id(str_cid[4:])}_{message_id}.jpg")
@@ -381,7 +383,7 @@ async def get_media_thumbnail(chat_id: str, message_id: int, request: Request = 
         )
 
 
-@router.get("/api/media/preview/{chat_id}/{message_id}/{frame_idx}")
+@router.get("/api/media/preview/{chat_id}/{message_id}/{frame_idx}", dependencies=[Depends(verify_auth)])
 async def get_media_preview_frame(chat_id: str, message_id: int, request: Request, frame_idx: int = 0):
     """
     Generates or serves a keyframe preview snapshot (0 to 4) for YouTube/Netflix-style hover scrubbing.
@@ -400,20 +402,16 @@ async def get_media_preview_frame(chat_id: str, message_id: int, request: Reques
             headers={"Cache-Control": "public, max-age=86400, immutable"}
         )
 
-    # If stream file is cached locally in stream_cache, extract directly
     local_cached = stream_cache_service.get_cached_file(chat_id, message_id, user_id=tenant_user_id)
     if not (local_cached and local_cached.exists()):
-        # Avoid running FFmpeg against live MTProto proxy stream to protect VLC streaming bandwidth
         return await get_media_thumbnail(chat_id, message_id, request)
 
     input_source = str(local_cached)
 
-    # Calculate seek percentage: 0 -> 10%, 1 -> 30%, 2 -> 50%, 3 -> 70%, 4 -> 90%
     ratios = [0.10, 0.30, 0.50, 0.70, 0.90]
     ratio = ratios[frame_idx]
 
     try:
-        # Seek estimated duration or fallback to 15s * frame_idx
         seek_sec = max(5, int(ratio * 300))
         cmd = [
             "ffmpeg", "-y",
@@ -442,5 +440,4 @@ async def get_media_preview_frame(chat_id: str, message_id: int, request: Reques
     except Exception as e:
         logger.debug(f"Frame extraction skipped for {chat_id}/{message_id}: {e}")
 
-    # Fallback to standard thumbnail
     return await get_media_thumbnail(chat_id, message_id, request)

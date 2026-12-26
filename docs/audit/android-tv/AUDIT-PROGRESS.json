@@ -1,0 +1,32 @@
+{
+  "commit": "1fcef4b2df169dae46b15e7eabbf61e7ebbef4c6",
+  "date": "2026-12-25",
+  "mode": "AUDIT_ONLY",
+  "status": "COMPLETE",
+  "modules_audited": [
+    "android/tv-ui-shared",
+    "android/app/src/main/.../tv",
+    "android/app/src/tv",
+    "android/app/src/main/.../{core,data,service,update}",
+    "android/tg_core_rust",
+    "tg_core_common",
+    "rust_core",
+    "backend/app (parity)",
+    "frontend/src (parity)",
+    ".github/workflows/android.yml",
+    "docs/*"
+  ],
+  "findings_by_priority": {
+    "P1": 14,
+    "P2": 29,
+    "P3": 16,
+    "P4": 2
+  },
+  "weighted_score": 67.8,
+  "untested": [
+    "Physical Xiaomi/Redmi MediaTek TV",
+    "4K/HDR10/Dolby Vision codecs",
+    "Long-duration endurance soak",
+    "Media playback TTFB/seek benchmarks on real network"
+  ]
+}

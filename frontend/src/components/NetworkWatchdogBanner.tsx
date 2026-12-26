@@ -85,7 +85,6 @@ export const NetworkWatchdogBanner: React.FC = () => {
           disconnectTimerRef.current = null;
         }
       } else if (navigator.onLine) {
-        // Debounce socket warning by 6 seconds to prevent false alarms during token handshake
         if (!disconnectTimerRef.current) {
           disconnectTimerRef.current = setTimeout(() => {
             disconnectTimerRef.current = null;
@@ -111,7 +110,6 @@ export const NetworkWatchdogBanner: React.FC = () => {
     };
   }, [probeConnection]);
 
-  // If online, socket connected, and not showing reconnect banner, render nothing
   if (isOnline && (isSocketConnected || !showSocketWarning) && !justReconnected) {
     return null;
   }
@@ -139,7 +137,6 @@ export const NetworkWatchdogBanner: React.FC = () => {
     );
   }
 
-  // True network offline
   if (!isOnline) {
     return (
       <div className="relative mx-4 mt-3 mb-1 p-3.5 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-800 dark:text-rose-300 backdrop-blur-md shadow-lg flex items-center justify-between gap-4 animate-in fade-in duration-300">
@@ -176,7 +173,6 @@ export const NetworkWatchdogBanner: React.FC = () => {
     );
   }
 
-  // Realtime stream reconnecting (subtle amber notice)
   return (
     <div className="relative mx-4 mt-3 mb-1 p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 backdrop-blur-md shadow-lg flex items-center justify-between gap-4 animate-in fade-in duration-300">
       <div className="flex items-center gap-3">

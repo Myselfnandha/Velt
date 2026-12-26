@@ -126,7 +126,6 @@ def load_known_peers_from_chats_cache(
                 continue
             ptype = str(item.get("type") or "").strip().lower()
             raw_abs = abs(raw_or_marked)
-            # Strip legacy channel 100-prefix if already marked channel ID
             if raw_or_marked < -1000000000000:
                 known.setdefault(abs(raw_or_marked + 1000000000000), set()).add(raw_or_marked)
                 continue
@@ -221,7 +220,6 @@ def _merge_video_lists(rows_data: List[Tuple[List[Dict[str, Any]], float, str]])
                 continue
             candidate = dict(item)
             candidate["id"] = mid
-            # Update canonical chat reference inside metadata without stripping existing keys
             if canon_peer_id:
                 candidate["chat_id"] = canon_peer_id
             rank = _video_metadata_score(candidate, updated_at)
@@ -250,7 +248,6 @@ def _infer_sibling_known_peers(
             continue
         raw_abs = abs(val + 1000000000000)
         if account_id is not None and raw_abs == account_id:
-            # Explicit self account ID must never be confused with a `-100{self_id}` artifact
             continue
         inferred.setdefault(raw_abs, set()).add(val)
     return inferred
@@ -400,12 +397,10 @@ def migrate_cinema_cache(
         ).fetchall()
         report.rows_before = len(rows)
 
-        # Group rows strictly per `(tenant_id, scoped_account_id, canonical_peer_id)`
         grouped: Dict[Tuple[str, str, str], List[Tuple[str, str, List[Dict[str, Any]], float, int]]] = {}
         delete_keys: List[Tuple[str, str, str]] = []
         quarantine_rows: List[Tuple[str, str, str, str, int, float, str, float]] = []
 
-        # Build per-tenant known peer sets so sibling inference cannot cross tenants
         rows_by_tenant: Dict[str, List[sqlite3.Row]] = {}
         for row in rows:
             t_key = str(row["user_id"] or default_tenant_id).strip() or default_tenant_id
@@ -419,7 +414,6 @@ def migrate_cinema_cache(
                 else (int(account_id) if (account_id is not None and tenant == default_tenant_id) else None)
             )
             tenant_default_acc_str = str(tenant_acct_int) if (tenant_acct_int and tenant_acct_int > 0) else "default"
-            # Known dialog/session hints apply only to the tenant whose account owns them
             base_for_tenant = merged_known if tenant_acct_int is not None else {}
             resolved_known = _infer_sibling_known_peers(t_rows, account_id=tenant_acct_int, base_known=base_for_tenant)
 

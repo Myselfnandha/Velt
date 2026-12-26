@@ -50,6 +50,7 @@ class SocketService {
   private seenEventIds = new Set<string>();
 
   init(explicitToken?: string) {
+    // keep one shared socket alive across token refreshes and reconnects
     if (!this.unsubTokenChange) {
       this.unsubTokenChange = api.onTokenChange((nextToken) => {
         if (nextToken !== this.currentToken || !this.isConnected) {
@@ -81,6 +82,7 @@ class SocketService {
     });
 
     this.socket.io.on('reconnect_attempt', () => {
+      // pull the latest token right before dialing so rotated keys don't bounce
       const latestToken = api.getStoredToken();
       if (this.socket && latestToken !== this.currentToken) {
         this.currentToken = latestToken;
@@ -111,6 +113,7 @@ class SocketService {
         this.activeAccountId !== 'default' &&
         this.activeAccountId !== nextStr;
       if (concreteSwap || explicitChanged) {
+        // wipe seq tracking on account switch so old events can't poison the new feed
         this.lastAppliedSeq = 0;
         this.replayCursor = 0;
         this.replayHighLiveSeq = 0;
@@ -180,7 +183,6 @@ class SocketService {
     const trackSeq = (data: any, fromReplay = false) => {
       if (data && typeof data.seq === 'number') {
         if (this.isReplaying && !fromReplay) {
-          // Concurrent live frame arriving mid-replay must NEVER skip remaining paginated replay cursor
           if (data.seq > this.replayHighLiveSeq) {
             this.replayHighLiveSeq = data.seq;
           }
@@ -201,7 +203,12 @@ class SocketService {
           return;
         }
         if (this.seenEventIds.size >= 4096) {
-          this.seenEventIds.clear();
+          let removed = 0;
+          for (const oldId of this.seenEventIds) {
+            this.seenEventIds.delete(oldId);
+            removed += 1;
+            if (removed >= 512) break;
+          }
         }
         this.seenEventIds.add(eid);
       }

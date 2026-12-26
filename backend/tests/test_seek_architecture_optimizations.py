@@ -34,20 +34,16 @@ def test_stream_cache_indexed_lookup_and_no_fsync_hot_path(tmp_path, monkeypatch
 
     mgr = StreamCacheManager()
     payload = b"ABCD" * 1024
-    # Simulate external writer placing a large container slice directly on disk
     ext_slice = blocks_dir / "extchat_42_slice_0_4096.bin"
     ext_slice.write_bytes(payload)
 
-    # First lookup populates directory index via scandir
     sub = mgr.get_slice("extchat", 42, 512, 1024)
     assert sub == payload[512:1536]
 
-    # Second lookup must hit indexed cache without calling Path.glob or os.scandir
     with patch("os.scandir", side_effect=AssertionError("os.scandir should not be called when dir mtime unchanged")):
         sub2 = mgr.get_slice("extchat", 42, 1024, 512)
         assert sub2 == payload[1024:1536]
 
-    # Hot put_slice must not block on os.fsync by default
     with patch("os.fsync", side_effect=AssertionError("os.fsync should not run on disposable stream slice writes")):
         assert mgr.put_slice("extchat", 42, 8192, b"Z" * 1024) is True
     assert mgr.get_slice("extchat", 42, 8192, 1024) == b"Z" * 1024
@@ -92,6 +88,7 @@ def test_v2_vlc_grant_no_v3_signature_mismatch_warning(caplog):
     assert playback_grant_service.verify_grant(token, "-100123456", 99) is None
 
 
+# hedge chunk 0 onto a healthy secondary when the first worker stalls on startup
 @pytest.mark.asyncio
 async def test_stream_engine_hedges_slow_chunk0_onto_fast_secondary_and_rejects_wedged_task(tmp_path, monkeypatch):
     cache_dir = tmp_path / "tg_cache"
@@ -127,7 +124,6 @@ async def test_stream_engine_hedges_slow_chunk0_onto_fast_secondary_and_rejects_
     secondary_client.session = MagicMock(dc_id=5, user_id="1002")
     secondary_client._turbo_slot = 2
 
-    # Inject a wedged old task at Chunk 0 to verify stale ChunkTask superseding
     norm_cid = "777888"
     wedged_key = (norm_cid, 90001, 5 * 1024 * 1024, "default", "default", "default")
     wedged_task = ChunkTask(wedged_key, generation=0, is_urgent=False)
@@ -170,7 +166,6 @@ async def test_stream_engine_hedges_slow_chunk0_onto_fast_secondary_and_rejects_
         await gen.aclose()
 
     assert c0 == b"FAST" * (128 * 1024)
-    # 350ms hedge trigger + 20ms fast account must beat the 3.0s stalled primary well under 1.2s
     assert elapsed < 1.2
     assert any(acc == 1 and off == 5 * 1024 * 1024 for acc, off in called_accounts)
     assert wedged_wt.cancelled() or wedged_wt.done()
@@ -244,7 +239,6 @@ async def test_transmux_seek_uses_seekable_loopback_http_range_instead_of_pipe()
             audio=0,
             ss=120.5,
         )
-        # Drain response body generator cleanly
         async for _ in resp.body_iterator:
             pass
 
@@ -257,6 +251,7 @@ async def test_transmux_seek_uses_seekable_loopback_http_range_instead_of_pipe()
     assert "grant=" in captured_cmd[i_pos + 1]
 
 
+# keep lookahead at bulk priority so scrubbing/start-of-playback isnt starved
 @pytest.mark.asyncio
 async def test_stream_engine_lookahead_uses_bulk_priority_and_early_ram_prefix():
     """Chunk 0 uses Express ('high'), lookahead chunks use 'bulk', and partial RAM prefix yields before secondary sync."""
@@ -297,7 +292,6 @@ async def test_stream_engine_lookahead_uses_bulk_priority_and_early_ram_prefix()
         priorities.append((offset, priority))
         return b"W" * limit
 
-    # Check RAM prefix before slow secondary client sync
     gen_prefix = engine.stream_media(
         client=primary,
         chat_id="-100123",
@@ -323,7 +317,6 @@ async def test_stream_engine_lookahead_uses_bulk_priority_and_early_ram_prefix()
         sec_release.set()
         await gen_prefix.aclose()
 
-    # Check Express vs Bulk priority assignment on cold start (3MB -> 3 chunks)
     priorities.clear()
     engine2 = StreamEngine()
     fake_msg_3m = MagicMock(media=fake_doc, file=SimpleNamespace(size=3 * 1024 * 1024, name="cold.mp4"))
@@ -388,7 +381,7 @@ async def test_fast_uploader_skips_double_python_token_bucket_when_rust_healthy(
     from app.services import fast_uploader
 
     sample = tmp_path / "video.bin"
-    sample.write_bytes(b"Z" * (11 * 1024 * 1024))  # >= 10MB triggers is_big path
+    sample.write_bytes(b"Z" * (11 * 1024 * 1024))
 
     mock_client = MagicMock()
     mock_client.is_connected.return_value = True

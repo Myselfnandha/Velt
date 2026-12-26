@@ -43,7 +43,6 @@ export const AuthModal: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
-  // QR Code State
   const [qrImage, setQrImage] = useState<string | null>(null);
   const [qrLoading, setQrLoading] = useState(false);
   const [qrExpired, setQrExpired] = useState(false);
@@ -59,6 +58,7 @@ export const AuthModal: React.FC = () => {
   const qrStartInFlightRef = useRef(false);
   const modalOpenRef = useRef(isAuthModalOpen);
   useEffect(() => {
+    // read via ref inside async poll timers so closing the modal stops stale state updates
     modalOpenRef.current = isAuthModalOpen;
   }, [isAuthModalOpen]);
 
@@ -120,7 +120,6 @@ export const AuthModal: React.FC = () => {
     }
   }, []);
 
-  // Start QR Code generation
   const handleStartQr = useCallback(async () => {
     if (qrStartInFlightRef.current) return;
     qrStartInFlightRef.current = true;
@@ -158,14 +157,12 @@ export const AuthModal: React.FC = () => {
     }
   }, [addToast, clearQrTimer, refreshAuth, resetForm, setAuthModalOpen]);
 
-  // QR polling lifecycle
   useEffect(() => {
     if (!isAuthModalOpen || authStatus?.authenticated || loginMethod !== 'qr' || step === '2fa' || qrExpired || qrError) {
       clearQrTimer();
       return;
     }
 
-    // Auto-fetch QR code if not loaded yet
     if (!qrImage && !qrLoading && !qrStartInFlightRef.current) {
       void handleStartQr();
     }
@@ -210,14 +207,16 @@ export const AuthModal: React.FC = () => {
         } else if (res.status === 'expired') {
           clearQrTimer();
           setQrScanned(false);
-          setQrExpired(true);
+          setQrExpired(false);
+          if (modalOpenRef.current && loginMethod === 'qr' && !authStatus?.authenticated && !qrStartInFlightRef.current) {
+            void handleStartQr();
+          }
         } else if (res.status === 'error') {
           clearQrTimer();
           setQrScanned(false);
           setQrError(res.message || 'QR session error. Please refresh.');
         }
       } catch {
-        // Silent poll error
       }
     }, 1500);
 
@@ -500,7 +499,6 @@ export const AuthModal: React.FC = () => {
           </div>
         ) : (
           <div className="py-2 space-y-4">
-            {/* Login Mode Tabs: Scan QR vs Phone OTP */}
             {step !== '2fa' && (
               <div className="grid grid-cols-2 gap-1.5 p-1 bg-accent/40 rounded-xl border border-border">
                 <button
@@ -550,7 +548,6 @@ export const AuthModal: React.FC = () => {
               </div>
             )}
 
-            {/* TAB 1: QR Code Login */}
             {loginMethod === 'qr' && step !== '2fa' && (
               <div className="space-y-4">
                 <div className="flex flex-col items-center justify-center">
@@ -575,7 +572,6 @@ export const AuthModal: React.FC = () => {
                       </div>
                     )}
 
-                    {/* QR Scanned / Approving Overlay */}
                     {(qrScanned || isApproving) && !qrExpired && (
                       <QrScannedOverlay
                         title={isApproving ? 'QR Code Approved!' : 'QR Code Scanned!'}
@@ -587,7 +583,6 @@ export const AuthModal: React.FC = () => {
                       />
                     )}
 
-                    {/* Expired Overlay */}
                     {qrExpired && (
                       <div className="absolute inset-0 bg-background/80 backdrop-blur-xs rounded-2xl flex flex-col items-center justify-center p-4 text-center gap-2.5">
                         <Badge variant="outline" className="bg-destructive/10 text-destructive border-destructive/20">
@@ -606,7 +601,6 @@ export const AuthModal: React.FC = () => {
                     )}
                   </div>
 
-                  {/* Live Expiry Countdown & Scan State Bar */}
                   {qrImage && !qrExpired && !qrError && (
                     <div className="mt-3 w-full flex justify-center">
                       <QrExpiryBar
@@ -633,7 +627,6 @@ export const AuthModal: React.FC = () => {
                   </div>
                 )}
 
-                {/* Steps instructions */}
                 <div className="p-3 rounded-xl bg-accent/30 border border-border space-y-2">
                   <div className="text-xs font-semibold text-foreground flex items-center gap-1.5">
                     <Smartphone className="w-3.5 h-3.5 text-primary" />
@@ -648,7 +641,6 @@ export const AuthModal: React.FC = () => {
               </div>
             )}
 
-            {/* TAB 2: Phone Number Form */}
             {loginMethod === 'phone' && step === 'phone' && (
               <form onSubmit={handleSendCode} className="space-y-4">
                 <div className="space-y-1.5">

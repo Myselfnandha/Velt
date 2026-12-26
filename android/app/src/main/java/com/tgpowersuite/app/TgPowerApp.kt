@@ -10,6 +10,7 @@ import com.tgpowersuite.app.core.RustCoreBridge
 import com.tgpowersuite.app.data.CredentialStore
 import com.tgpowersuite.app.data.LocalDbHelper
 import com.tgpowersuite.app.service.SnifferWatchlistWorker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -61,6 +62,8 @@ class TgPowerApp : Application() {
                         credentialStore.diskCacheCapMb,
                         credentialStore.getOrCreateSessionKeyHex(),
                     )
+                }.onFailure { err ->
+                    if (err is CancellationException) throw err
                 }.getOrElse { err ->
                     return@withLock Result.failure(err)
                 }
@@ -79,16 +82,19 @@ class TgPowerApp : Application() {
                             client.setApiConfig(credentialStore.apiId, credentialStore.apiHash)
                             apiConfigured = true
                         }.onFailure { err ->
+                            if (err is CancellationException) throw err
                             return@withLock Result.failure(err)
                         }
                     }
                     if (restoreSavedSlots && !sessionsRestored) {
                         val savedSlots = credentialStore.getSavedAuthorizedSlots().toMutableSet()
-                        runCatching { client.getAccounts() }.getOrNull()?.forEach { acc ->
-                            if (acc.hasSavedSession && !acc.authorized) {
-                                savedSlots += acc.slot
+                        runCatching { client.getAccounts() }
+                            .onFailure { if (it is CancellationException) throw it }
+                            .getOrNull()?.forEach { acc ->
+                                if (acc.hasSavedSession && !acc.authorized) {
+                                    savedSlots += acc.slot
+                                }
                             }
-                        }
                         for (slot in savedSlots.sorted()) {
                             runCatching {
                                 val restored = client.restoreAccount(slot)
@@ -105,6 +111,8 @@ class TgPowerApp : Application() {
                                         )
                                     )
                                 }
+                            }.onFailure { err ->
+                                if (err is CancellationException) throw err
                             }
                         }
                         sessionsRestored = true

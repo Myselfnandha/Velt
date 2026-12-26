@@ -1,4 +1,5 @@
 import asyncio
+import os
 import uuid
 import pytest
 from pathlib import Path
@@ -12,7 +13,7 @@ pytestmark = pytest.mark.playwright
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 FRONTEND_DIR = ROOT_DIR / "frontend"
-BASE_URL = "http://localhost:8088"
+BASE_URL = os.getenv("TPOTG_E2E_BASE_URL", "http://localhost:8088")
 
 async def _create_test_session():
     sm = get_sessionmaker()
@@ -186,7 +187,6 @@ def test_selection_checkbox_click_strictly_toggles_and_never_plays(browser_conte
 
     page.on("request", on_req)
 
-    # Cards must NOT render standalone square hover checkbox buttons outside Selection Mode
     for i in range(min(count, 3)):
         card = cards.nth(i)
         card.scroll_into_view_if_needed()
@@ -194,7 +194,6 @@ def test_selection_checkbox_click_strictly_toggles_and_never_plays(browser_conte
         page.wait_for_timeout(150)
         assert card.locator("button.backdrop-blur-md").count() == 0, f"Card {i} still renders standalone checkbox button"
 
-    # Verify Selection Mode makes clicking the grid card itself act as a checkbox without playing
     select_mode_btn = page.locator('button[aria-label="Show checkboxes for grid selection"]')
     select_mode_btn.click()
     page.wait_for_timeout(150)
@@ -332,14 +331,12 @@ def test_uniform_cinema_grid_card_sizes(browser_context):
             if len(panels) > 1:
                 assert used_slots <= cols, f"[{viewport}] Row {r_idx} exceeded cols={cols}: {used_slots}"
 
-            # Verify date header shows only the date label without file-count or size badges
             for p in panels:
                 htxt = p["headerText"].lower()
                 assert "file" not in htxt and "cont." not in htxt and "gb" not in htxt and "mb" not in htxt, (
                     f"[{viewport}] Unexpected count/size in date header: {p['headerText']!r}"
                 )
 
-            # Consecutive solo rows of the same date must be merged into a single multi-row container
             if r_idx + 1 < len(rows):
                 next_panels = rows[r_idx + 1]["panels"]
                 if len(panels) == 1 and len(next_panels) == 1:
@@ -347,8 +344,6 @@ def test_uniform_cinema_grid_card_sizes(browser_context):
                         f"[{viewport}] Consecutive solo rows share dateKey={panels[0]['dateKey']} instead of merging!"
                     )
 
-            # Continuous row wrapping invariant: a row only leaves remaining > 0 before the next row
-            # when exactly 1 slot remains and the next container slice needs > 1 card.
             if r_idx + 1 < len(rows):
                 remaining = cols - used_slots
                 next_first = rows[r_idx + 1]["panels"][0]

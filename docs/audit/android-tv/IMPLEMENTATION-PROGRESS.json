@@ -1,0 +1,42 @@
+{
+  "base_commit": "1fcef4b2df169dae46b15e7eabbf61e7ebbef4c6",
+  "wave_1_head": "ddec8f8",
+  "wave_2_head": "25b195b",
+  "date": "2026-12-25",
+  "mode": "IMPLEMENTATION_WAVE_3",
+  "status": "COMPLETE_WAVE_3",
+  "pushed_to_remote": false,
+  "original_findings_total": 61,
+  "findings_reconciled": 61,
+  "status_breakdown": {
+    "INDEPENDENTLY_VERIFIED": 31,
+    "UNIT_TESTED": 12,
+    "IMPLEMENTED": 10,
+    "PARTIAL": 3,
+    "ACCEPTED_RISK": 4,
+    "BLOCKED": 1
+  },
+  "weighted_score": 78.2,
+  "verdict": "READY FOR PHYSICAL TV VALIDATION",
+  "wave_3_fixes": [
+    "LocalDbHelper v6->v7 composite PRIMARY KEY (account_id, chat_id, message_id) on continue_watching and library_cache",
+    "TvAppShell.kt:247 exact URI host check via StreamAuthHeaders.isLocalCoreUrl (TV-SEC-002)",
+    "safety.rs wait_for_slot returns Result<(), u64> and upload.rs handles Err(rem_secs) (TV-STREAM-001)",
+    "TvPlayerScreen.kt lines 932 and 2015 bumped 11.sp -> 12.sp (TV-A11Y-001)",
+    "CredentialStore.isCleartextLanUrl wired into CoreApiClient.checkBackendReachability + https:// hint + unit tests (TV-SEC-005)",
+    "All 61/61 findings reconciled in docs/audit/android-tv/FINDINGS.json"
+  ],
+  "verification": {
+    "android_tg_core_rust_fmt": "PASS",
+    "android_tg_core_rust_clippy": "PASS (-D warnings)",
+    "android_tg_core_rust_tests": { "passed": 47, "failed": 0 },
+    "tg_core_common_tests": { "passed": 1, "failed": 0 },
+    "gradle_tvDebug_unit_tests": { "suites": 10, "passed": 46, "failed": 0, "errors": 0, "skipped": 0 },
+    "gradle_phoneDebug_unit_tests": { "suites": 10, "passed": 46, "failed": 0, "errors": 0, "skipped": 0 },
+    "tv_preview_compile": "PASS",
+    "assemble_tv_debug_apk": { "status": "PASS", "size": "89M", "path": "android/app/build/outputs/apk/tv/debug/app-tv-debug.apk" },
+    "track_l_independent_review": { "issues": 0, "risks_initial": 2, "risks_mitigated": 2 },
+    "emulator_runtime_check": "UNAVAILABLE (emulator-5554 disconnected)",
+    "physical_tv_qa": "BLOCKED (no physical Xiaomi/Redmi TV connected)"
+  }
+}

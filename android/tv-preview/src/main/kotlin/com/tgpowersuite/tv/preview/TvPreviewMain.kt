@@ -45,6 +45,7 @@ import com.tgpowersuite.app.tv.ui.models.TvContinueItem
 import com.tgpowersuite.app.tv.ui.models.TvDetectionItem
 import com.tgpowersuite.app.tv.ui.models.TvDialogItem
 import com.tgpowersuite.app.tv.ui.models.TvEpisodeInfo
+import com.tgpowersuite.app.tv.ui.models.TvForumTopicItem
 import com.tgpowersuite.app.tv.ui.models.TvMediaItem
 import com.tgpowersuite.app.tv.ui.models.TvWatchlistItem
 import com.tgpowersuite.app.tv.ui.screens.TvCinemaContent
@@ -100,9 +101,19 @@ private fun TvPreviewApp() {
         listOf(
             TvDialogItem(1L, "Saved Messages (Personal Cloud)", "myself_nandha", "saved_messages", 0),
             TvDialogItem(2L, "MOVIE TIME", "movietime", "channel", 7),
-            TvDialogItem(3L, "Tamil Web Series Group", "tamil_web_series_group", "supergroup", 374),
+            TvDialogItem(3L, "Tamil Web Series Group", "tamil_web_series_group", "supergroup", 374, isForum = true),
             TvDialogItem(4L, "Quality Pixels", "QualityPixels", "channel", 78),
             TvDialogItem(5L, "Auto Movie Bot Group", null, "supergroup", 44),
+        )
+    }
+    val mockTopics = remember(nowSec) {
+        listOf(
+            TvForumTopicItem(1, "General Discussion", iconColor = 0x6FB9F0, unreadCount = 12, lastDateSec = nowSec - 1800, pinned = true),
+            TvForumTopicItem(101, "4K UHD Releases", iconColor = 0x21C8AB, unreadCount = 84, lastDateSec = nowSec - 3600 * 3, pinned = true),
+            TvForumTopicItem(102, "Tamil Web Series 2026", iconColor = 0xFB6F5F, unreadCount = 142, lastDateSec = nowSec - 86400),
+            TvForumTopicItem(103, "Movie Requests", iconColor = 0xFFD67E, unreadCount = 36, lastDateSec = nowSec - 86400 * 2),
+            TvForumTopicItem(104, "Subtitles & Audio Tracks", iconColor = 0xCB86DB, unreadCount = 0, lastDateSec = nowSec - 86400 * 5),
+            TvForumTopicItem(105, "Archive (2024)", iconColor = 0x8EEE98, unreadCount = 0, lastDateSec = nowSec - 86400 * 120, closed = true),
         )
     }
     val mockVideos = remember {
@@ -127,6 +138,11 @@ private fun TvPreviewApp() {
         mutableStateOf<Long?>(if (saved == -1L) null else saved)
     }
     var selectedCinemaChatName by remember { mutableStateOf(prefs.get("selected_chat_name", "Saved Messages")) }
+    var selectedCinemaTopic by remember { mutableStateOf<TvForumTopicItem?>(null) }
+    var showCinemaTopicPicker by remember {
+        val isForum = mockDialogs.firstOrNull { it.chatId == selectedCinemaChatId }?.isForum == true
+        mutableStateOf(isForum)
+    }
     val initialCinemaFilter = remember {
         runCatching { TvCinemaFilter.valueOf(prefs.get("cinema_filter", TvCinemaFilter.ALL.name)) }.getOrDefault(TvCinemaFilter.ALL)
     }
@@ -140,7 +156,6 @@ private fun TvPreviewApp() {
     var audioLang by remember { mutableStateOf(prefs.get("audio_lang", "Tamil -> English -> Regional -> File's default")) }
     var subtitleLang by remember { mutableStateOf(prefs.get("subtitle_lang", "English -> Tamil -> Hindi -> Any (Default)")) }
     var multiAccount by remember { mutableStateOf(prefs.getBoolean("multi_account", true)) }
-    var saveCompleted by remember { mutableStateOf(prefs.getBoolean("save_completed", false)) }
     var selectedDialog by remember { mutableStateOf<TvDialogItem?>(mockDialogs.first()) }
     val chatMsgs = remember {
         mutableStateListOf(
@@ -173,7 +188,6 @@ private fun TvPreviewApp() {
     TPotTheme(mode = effectiveTheme) {
         val p = LocalTPotPalette.current
         Column(modifier = Modifier.fillMaxSize().background(p.bgRoot)) {
-            // Compact Live Preview Bar (only in Desktop Preview)
             Row(
                 modifier = Modifier.fillMaxWidth().background(p.bgSurfaceAlt).padding(horizontal = 14.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -248,42 +262,47 @@ private fun TvPreviewApp() {
                         )
                         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                             when (activeTab) {
-                                TvNavTab.CINEMA -> TvCinemaContent(
-                                    dialogs = mockDialogs,
-                                    selectedChatId = selectedCinemaChatId,
-                                    selectedChatName = selectedCinemaChatName,
-                                    videos = mockVideos,
-                                    continueItems = mockContinue,
-                                    loading = false,
-                                    onSelectChat = { id, name ->
-                                        selectedCinemaChatId = id
-                                        selectedCinemaChatName = name
-                                        prefs.putLong("selected_chat_id", id ?: -1L)
-                                        prefs.put("selected_chat_name", name)
-                                    },
-                                    onRefresh = { toastText = "Cinema refreshed" },
-                                    onPlay = { item, _ -> toastText = "Play: ${item.title}" },
-                                    thumbProvider = { _, msgId -> mockPreviewThumb(msgId) },
-                                    initialFilter = initialCinemaFilter,
-                                    initialSort = initialCinemaSort,
-                                    initialViewMode = initialCinemaViewMode,
-                                    initialShowChatDock = initialShowDock,
-                                    onFilterChange = { prefs.put("cinema_filter", it.name) },
-                                    onSortChange = { prefs.put("cinema_sort", it.name) },
-                                    onViewModeChange = { prefs.put("cinema_view_mode", it.name) },
-                                    onToggleChatDock = { prefs.putBoolean("show_chat_dock", it) },
-                                )
-                                TvNavTab.DASHBOARD -> TvDashboardContent(
-                                    rules = rules,
-                                    detections = detections,
-                                    onScanSniffer = { toastText = "Sniffer scan triggered" },
-                                    onAddRule = { kw -> rules.add(TvWatchlistItem(rules.size + 1L, kw, "All Chats", true, 1, 1)) },
-                                    onToggleRule = { r ->
-                                        val i = rules.indexOfFirst { it.id == r.id }
-                                        if (i >= 0) rules[i] = r.copy(enabled = !r.enabled)
-                                    },
-                                    onDeleteRule = { r -> rules.removeAll { it.id == r.id } },
-                                )
+                                TvNavTab.CINEMA -> {
+                                    val isForum = mockDialogs.firstOrNull { it.chatId == selectedCinemaChatId }?.isForum == true
+                                    TvCinemaContent(
+                                        dialogs = mockDialogs,
+                                        selectedChatId = selectedCinemaChatId,
+                                        selectedChatName = selectedCinemaChatName,
+                                        videos = mockVideos,
+                                        continueItems = mockContinue,
+                                        loading = false,
+                                        onSelectChat = { id, name ->
+                                            selectedCinemaChatId = id
+                                            selectedCinemaChatName = name
+                                            prefs.putLong("selected_chat_id", id ?: -1L)
+                                            prefs.put("selected_chat_name", name)
+                                            val forumSelected = mockDialogs.firstOrNull { it.chatId == id }?.isForum == true
+                                            selectedCinemaTopic = null
+                                            showCinemaTopicPicker = forumSelected
+                                        },
+                                        onRefresh = { toastText = "Cinema refreshed" },
+                                        onPlay = { item, _ -> toastText = "Play: ${item.title}" },
+                                        thumbProvider = { _, msgId -> mockPreviewThumb(msgId) },
+                                        initialFilter = initialCinemaFilter,
+                                        initialSort = initialCinemaSort,
+                                        initialViewMode = initialCinemaViewMode,
+                                        initialShowChatDock = initialShowDock,
+                                        onFilterChange = { prefs.put("cinema_filter", it.name) },
+                                        onSortChange = { prefs.put("cinema_sort", it.name) },
+                                        onViewModeChange = { prefs.put("cinema_view_mode", it.name) },
+                                        onToggleChatDock = { prefs.putBoolean("show_chat_dock", it) },
+                                        topics = if (isForum) mockTopics else emptyList(),
+                                        selectedTopic = selectedCinemaTopic,
+                                        showTopicPicker = isForum && showCinemaTopicPicker,
+                                        loadingTopics = false,
+                                        onSelectTopic = { topic ->
+                                            selectedCinemaTopic = topic
+                                            showCinemaTopicPicker = false
+                                            toastText = "Topic: ${topic?.title ?: "All Topics"}"
+                                        },
+                                        onBackToTopics = { showCinemaTopicPicker = true },
+                                    )
+                                }
                                 TvNavTab.SETTINGS -> TvSettingsContent(
                                     currentTheme = effectiveTheme,
                                     useVlcPlayer = useVlc,
@@ -323,11 +342,9 @@ private fun TvPreviewApp() {
                                     initialAudioLang = audioLang,
                                     initialSubtitleLang = subtitleLang,
                                     initialMultiAccount = multiAccount,
-                                    initialSaveCompleted = saveCompleted,
                                     onAudioLangChange = { audioLang = it; prefs.put("audio_lang", it) },
                                     onSubtitleLangChange = { subtitleLang = it; prefs.put("subtitle_lang", it) },
                                     onMultiAccountChange = { multiAccount = it; prefs.putBoolean("multi_account", it) },
-                                    onSaveCompletedChange = { saveCompleted = it; prefs.putBoolean("save_completed", it) },
                                 )
                             }
                         }

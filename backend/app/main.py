@@ -1,4 +1,5 @@
 import os
+import sys
 import logging
 import asyncio
 import time
@@ -37,25 +38,31 @@ from app.routes.playback_grants_v3 import router as playback_grants_v3_router
 from app.routes.turbo_v3 import router as turbo_v3_router
 from app.routes.series_tracker import router as series_tracker_router
 from app.routes.library import router as library_router
+from app.routes.releases import router as releases_router
 from app.services.series_tracker import series_tracker
 from app.services.media_indexer import media_indexer
 from app.telegram.client_manager import multi_tenant_manager
 from app.db.session import init_db as init_db_v3, close_db as close_db_v3
 from app.telegram_client import TelegramClientManager
 
-# Configure root logger with file handler
 from logging.handlers import RotatingFileHandler
 from app.config import DATA_DIR
 
-DATA_DIR.mkdir(parents=True, exist_ok=True)
+def _is_running_under_pytest() -> bool:
+    return "PYTEST_CURRENT_TEST" in os.environ or "pytest" in sys.modules
+
+
 log_file_path = DATA_DIR / "tg_power_suite.log"
-file_handler = RotatingFileHandler(
-    str(log_file_path),
-    maxBytes=10 * 1024 * 1024,
-    backupCount=3,
-    encoding="utf-8"
-)
-file_handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] [%(name)s] %(message)s"))
+file_handler = None
+if not _is_running_under_pytest():
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    file_handler = RotatingFileHandler(
+        str(log_file_path),
+        maxBytes=10 * 1024 * 1024,
+        backupCount=3,
+        encoding="utf-8"
+    )
+    file_handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] [%(name)s] %(message)s"))
 stream_handler = logging.StreamHandler()
 stream_handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] [%(name)s] %(message)s"))
 
@@ -68,7 +75,6 @@ class SensitiveDataFilter(logging.Filter):
     Uses atomic (possessive) quantifiers to prevent catastrophic regex backtracking.
     Matches all query parameter variations and header patterns regardless of token length.
     """
-    # Use atomic grouping (?>...) to prevent backtracking on long inputs
     TOKEN_REGEX = re.compile(
         r'([?&](?:token|playback_token|grant|apiKey|api_key|key|secret|auth|access_token|session_token|tg_session|tg_api_token|tg_device_token|bot_token|password)=)[^&\s"\']+',
         re.IGNORECASE
@@ -82,6 +88,7 @@ class SensitiveDataFilter(logging.Filter):
     )
 
     def _sanitize(self, text: str) -> str:
+        # scrub secrets before logs hit disk or telemetry streams
         text = self.TOKEN_REGEX.sub(r'\1[REDACTED]', text)
         text = self.BEARER_REGEX.sub(r'\1[REDACTED]', text)
         text = self.HEADER_REGEX.sub(r'\1[REDACTED]', text)
@@ -117,7 +124,8 @@ class EndpointFilter(logging.Filter):
         return not any(path in msg for path in self.SILENT_PATHS)
 
 sensitive_filter = SensitiveDataFilter()
-file_handler.addFilter(sensitive_filter)
+if file_handler is not None:
+    file_handler.addFilter(sensitive_filter)
 stream_handler.addFilter(sensitive_filter)
 
 root_logger = logging.getLogger()
@@ -125,9 +133,9 @@ root_logger.setLevel(logging.INFO)
 has_file_handler = any(isinstance(h, RotatingFileHandler) for h in root_logger.handlers)
 has_stream_handler = any(isinstance(h, logging.StreamHandler) and not isinstance(h, RotatingFileHandler) for h in root_logger.handlers)
 
-if not has_file_handler:
+if file_handler is not None and not has_file_handler:
     root_logger.addHandler(file_handler)
-else:
+elif has_file_handler:
     for h in root_logger.handlers:
         if isinstance(h, RotatingFileHandler):
             h.addFilter(sensitive_filter)
@@ -142,6 +150,8 @@ else:
 uvicorn_access = logging.getLogger("uvicorn.access")
 uvicorn_access.addFilter(EndpointFilter())
 uvicorn_access.addFilter(sensitive_filter)
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger("main")
 
 def cleanup_stale_temp_files():
@@ -184,6 +194,30 @@ async def _periodic_maintenance_loop():
         except Exception as e:
             logger.debug(f"Periodic storage maintenance notice: {e}")
 
+async def _release_watchlist_poll_loop():
+    """Periodically checks watchlist items for OTT arrivals when TMDB_API_KEY is configured."""
+    from app.config import RELEASE_POLL_INTERVAL_SECS
+    from app.services.release_catalog import release_catalog_service
+
+    interval = max(300, int(RELEASE_POLL_INTERVAL_SECS or 21600))
+    while True:
+        try:
+            await asyncio.sleep(interval)
+            if not release_catalog_service._tmdb_api_key():
+                continue
+            checked, newly_available = await release_catalog_service.refresh_watchlist()
+            if newly_available:
+                logger.info(
+                    "Release tracker detected %d newly available OTT title(s) (checked %d)",
+                    len(newly_available),
+                    checked,
+                )
+        except asyncio.CancelledError:
+            break
+        except Exception as e:
+            logger.debug(f"Release watchlist poll notice: {e}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
@@ -191,10 +225,11 @@ async def lifespan(app: FastAPI):
     Initializes SQLite DB, wires real-time socket events, starts queue workers,
     initializes Telethon client, and connects sniffer service.
     """
-    logger.info("Initializing Velt Backend...")
+    logger.info("Initializing TPot.G Backend...")
     startup_bg_tasks: set[asyncio.Task] = set()
 
     def _spawn_startup_task(coro, label: str) -> None:
+        # keep strong refs in startup_bg_tasks so asyncio doesn't gc fire-and-forget tasks
         t = asyncio.create_task(coro)
         startup_bg_tasks.add(t)
 
@@ -207,7 +242,6 @@ async def lifespan(app: FastAPI):
 
         t.add_done_callback(_done)
 
-    # 1. Cleanup old orphaned temp files & unmerged stream blocks
     await asyncio.to_thread(cleanup_stale_temp_files)
     try:
         from app.services.stream_cache import stream_cache_service
@@ -215,7 +249,6 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.debug(f"Initial stream cache sweep notice: {e}")
 
-    # 2. Initialize SQLite Database & v3 Multi-Tenant Schema
     await init_db()
     try:
         await init_db_v3()
@@ -224,7 +257,6 @@ async def lifespan(app: FastAPI):
     except Exception as dbe:
         logger.warning(f"v3 Database initialization warning: {dbe}")
 
-    # 3. Wire Callbacks to Socket.IO and SQLite DB
     from app.services.tray_service import set_tray_event_loop
     set_tray_event_loop(asyncio.get_running_loop())
     queue_manager.set_callbacks(
@@ -234,13 +266,16 @@ async def lifespan(app: FastAPI):
     download_manager.set_emitter(broadcast_download_progress)
     sniffer_service.set_socket_emitter(broadcast_sniffer_event)
 
-    # 4. Start Upload Queue Workers and Download Manager
     queue_manager.start_workers()
     download_manager.start()
 
-    # 5. Start Telemetry Broadcast Loop & Storage Maintenance Loop
     telemetry_task = asyncio.create_task(_telemetry_broadcast_loop())
     maintenance_task = asyncio.create_task(_periodic_maintenance_loop())
+    release_poll_task = None
+    if os.environ.get("TG_TEST_MODE") != "1":
+        from app.services.release_catalog import release_catalog_service
+        if release_catalog_service._tmdb_api_key():
+            release_poll_task = asyncio.create_task(_release_watchlist_poll_loop())
 
     try:
         from app.services.folder_watcher import folder_watcher
@@ -262,7 +297,6 @@ async def lifespan(app: FastAPI):
                 telegram_sync_service.attach_to_client(client)
                 series_tracker.attach_to_client(client)
                 media_indexer.attach_to_client(client)
-                # Do not auto-start full-library scan on boot; starts on-demand when user opens Movies/Series in Experimental New Method.
 
                 if await TelegramClientManager.is_secondary_authorized():
                     sec_client = await TelegramClientManager.get_secondary_client()
@@ -287,6 +321,16 @@ async def lifespan(app: FastAPI):
                     logger.debug(f"Preload chats launch notice: {pce}")
             else:
                 logger.info("Telegram client is not authorized yet. Log in via backend/scripts/setup_auth.py or Web Settings.")
+                try:
+                    from app.services.rust_bridge import rust_bridge
+                    health = await rust_bridge.get_status()
+                    if isinstance(health, dict) and int(health.get("active_accounts", 0)) > 0:
+                        logger.warning(
+                            "Telethon session is NOT authorized but tg-rust-core still holds active accounts. "
+                            "Streaming continues via Rust core until it restarts; re-login Telethon via /api/auth/send-code."
+                        )
+                except Exception:
+                    pass
         except Exception as e:
             logger.warning(f"Could not auto-start Telegram client: {e}")
 
@@ -304,9 +348,11 @@ async def lifespan(app: FastAPI):
 
     yield
 
-    logger.info("Shutting down Velt backend...")
+    logger.info("Shutting down TPot.G backend...")
     telemetry_task.cancel()
     maintenance_task.cancel()
+    if release_poll_task is not None:
+        release_poll_task.cancel()
     for bg_t in list(startup_bg_tasks):
         if not bg_t.done():
             bg_t.cancel()
@@ -316,7 +362,10 @@ async def lifespan(app: FastAPI):
     except Exception:
         pass
     try:
-        await asyncio.gather(telemetry_task, maintenance_task, *list(startup_bg_tasks), return_exceptions=True)
+        cancel_tasks = [telemetry_task, maintenance_task, *list(startup_bg_tasks)]
+        if release_poll_task is not None:
+            cancel_tasks.append(release_poll_task)
+        await asyncio.gather(*cancel_tasks, return_exceptions=True)
     except Exception:
         pass
     startup_bg_tasks.clear()
@@ -401,10 +450,9 @@ async def lifespan(app: FastAPI):
     logger.info("Shutdown complete.")
 
 
-# Create FastAPI application
 app = FastAPI(
-    title="Velt API",
-    description="FastAPI Backend for Velt: Turbo Uploader, FDM Proxy, Channel Sniffer & Remote Downloader",
+    title="TPot.G API",
+    description="FastAPI Backend for TPot.G: Turbo Uploader, FDM Proxy, Channel Sniffer & Remote Downloader",
     version="2.0.0",
     lifespan=lifespan
 )
@@ -425,7 +473,6 @@ class SmartStaticCacheASGIMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
             path = scope.get("path", "")
-            # Hashed assets in /assets/ or static font files can be aggressively cached forever
             if path.startswith("/assets/") or path.endswith((".woff2", ".woff", ".ttf")):
                 async def send_wrapper(message):
                     if message["type"] == "http.response.start":
@@ -436,7 +483,6 @@ class SmartStaticCacheASGIMiddleware:
                 await self.app(scope, receive, send_wrapper)
                 return
 
-            # Dynamic entrypoints (index.html, sw.js, root) must never be cached
             if path == "/" or path.endswith((".html", "manifest.json", "sw.js")):
                 async def send_wrapper(message):
                     if message["type"] == "http.response.start":
@@ -465,14 +511,11 @@ class ClientDisconnectSuppressorMiddleware:
             await self.app(scope, receive, send)
         except (asyncio.CancelledError, ConnectionResetError, BrokenPipeError, ClientDisconnect):
             if scope["type"] == "http":
-                # Yield control to let asyncio loop process transport disconnection callbacks
-                # so that Uvicorn marks the connection as disconnected before finalizing.
                 await asyncio.sleep(0)
                 return
             raise
         except RuntimeError as re:
             if scope["type"] == "http" and "Response content shorter than Content-Length" in str(re):
-                # Yield control so Uvicorn processes transport disconnect callbacks cleanly.
                 await asyncio.sleep(0)
                 return
             raise
@@ -546,7 +589,6 @@ class GlobalAuthEnforcementMiddleware:
                 return
 
             req = Request(scope)
-            # DNS-rebinding guard: reject unexpected Host headers on loopback-bound server
             from app.config import HOST as CONFIG_HOST, BEHIND_REVERSE_PROXY, CORS_ORIGINS, ALLOWED_HOSTS
             if CONFIG_HOST in ("127.0.0.1", "localhost", "::1") and not BEHIND_REVERSE_PROXY:
                 raw_host = (req.headers.get("host") or "").strip().lower()
@@ -575,7 +617,6 @@ class GlobalAuthEnforcementMiddleware:
                         await response(scope, receive, send)
                         return
 
-            # Enforce CSRF checks on ALL state-mutating requests (including cookie-auth /api/v3/*)
             if method in ("POST", "PUT", "DELETE", "PATCH"):
                 sec_fetch_site = req.headers.get("sec-fetch-site", "").strip().lower()
                 if sec_fetch_site == "cross-site":
@@ -631,7 +672,6 @@ class GlobalAuthEnforcementMiddleware:
             )
             is_loopback = is_loopback_request(req)
 
-            # Resolve cryptographically validated v3 principal into request.state before auth checks
             if (
                 req.headers.get("authorization", "").startswith("Bearer ")
                 or "tg_session" in req.cookies
@@ -690,7 +730,6 @@ class GlobalAuthEnforcementMiddleware:
                     await response(scope, receive, send)
                     return
                 elif has_grant_param:
-                    # Valid capability token for media access
                     await self.app(scope, receive, send)
                     return
 
@@ -702,7 +741,6 @@ app.add_middleware(MediaExcludingGZipMiddleware, minimum_size=1000)
 app.add_middleware(ClientDisconnectSuppressorMiddleware)
 app.add_middleware(SmartStaticCacheASGIMiddleware)
 
-# Add CORS Middleware (explicit configured origins only; no wildcard *.onrender.com)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
@@ -711,7 +749,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Include API Routers
 app.include_router(auth_router)
 app.include_router(upload_router)
 app.include_router(download_router)
@@ -729,8 +766,8 @@ app.include_router(playback_grants_v3_router)
 app.include_router(turbo_v3_router)
 app.include_router(series_tracker_router)
 app.include_router(library_router)
+app.include_router(releases_router)
 
-# Mount Frontend Static Assets
 if FRONTEND_DIR.exists():
     if (FRONTEND_DIR / "css").exists():
         app.mount("/css", StaticFiles(directory=str(FRONTEND_DIR / "css")), name="css")
@@ -766,7 +803,6 @@ if FRONTEND_DIR.exists():
         res.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
         return res
 
-# Create ASGI application combining Socket.IO and FastAPI
 socket_app = socketio.ASGIApp(
     socketio_server=sio,
     other_asgi_app=app,

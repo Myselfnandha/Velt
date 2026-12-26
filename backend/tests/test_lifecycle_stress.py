@@ -59,7 +59,7 @@ uvicorn.run(app, host='127.0.0.1', port=8768, log_level='info')
 
     assert p.returncode in (0, -15, 1)
     assert elapsed < 14.5
-    assert "Shutting down Velt backend..." in out
+    assert "Shutting down TPot.G backend..." in out
     assert "Shutdown complete." in out
     assert "Application shutdown complete." in out
 
@@ -94,7 +94,7 @@ uvicorn.run(app, host='127.0.0.1', port=8769, log_level='info')
 
     assert p.returncode in (0, -2, 1)
     assert elapsed < 14.5
-    assert "Shutting down Velt backend..." in out
+    assert "Shutting down TPot.G backend..." in out
     assert "Shutdown complete." in out
     assert "Application shutdown complete." in out
 

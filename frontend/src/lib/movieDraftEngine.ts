@@ -17,19 +17,19 @@ export interface MovieDraftItem {
   partNumber?: number;
   resolution?: string;
   audio?: string;
-  releaseDate: number; // Unix timestamp in seconds
+  releaseDate: number;
   formattedDate: string;
   durationFormatted: string;
   sizeFormatted: string;
 }
 
 export interface MovieCollectionDraft {
-  id: string; // Lowercase slug / canonical key
+  id: string;
   collectionTitle: string;
   type: 'franchise' | 'year_group';
   totalMovies: number;
   totalBytes: number;
-  latestDate: number; // Unix timestamp of newest movie post
+  latestDate: number;
   earliestDate: number;
   latestDateFormatted: string;
   latestYear?: number;
@@ -80,6 +80,7 @@ function isFranchiseTokenPrefixMatch(baseTokens: string[], candidateTokens: stri
   }
   if (baseTokens.length > candidateTokens.length) return false;
   if (baseTokens.length === 1) {
+    // skip short/generic single words so unrelated movies don't get merged into one franchise
     const root = baseTokens[0];
     if (root.length < 4 || GENERIC_SINGLE_FRANCHISE_ROOTS.has(root)) {
       return false;
@@ -283,11 +284,9 @@ export function draftMoviesByFranchiseAndYear(
   const sortBy = options?.sortBy || 'date-desc';
   const filterQuery = (options?.filterQuery || '').trim().toLowerCase();
 
-  // 1. Filter out series and map to MovieDraftItems
   const movieItems: MovieDraftItem[] = [];
 
   videos.forEach((video) => {
-    // Exclude series/episodes consistently with CinemaView heuristics
     if (isSeriesVideo(video, options?.chatTitle)) return;
 
     const meta = extractMovieMetadata(video.filename);
@@ -308,7 +307,6 @@ export function draftMoviesByFranchiseAndYear(
     });
   });
 
-  // 2. Cluster into Franchises (where 2 or more movies share the same franchise root title)
   const rawFranchiseMap = new Map<string, MovieDraftItem[]>();
 
   movieItems.forEach((item) => {
@@ -319,7 +317,6 @@ export function draftMoviesByFranchiseAndYear(
     rawFranchiseMap.get(key)!.push(item);
   });
 
-  // Merge Franchises sharing strict leading token prefixes (e.g. "Avatar" & "Avatar The Way of Water")
   const mergedFranchiseMap = new Map<string, { title: string; tokens: string[]; items: MovieDraftItem[] }>();
   const franchiseEntries = Array.from(rawFranchiseMap.entries())
     .map(([key, items]) => ({ key, tokens: normalizeFranchiseTokens(key), items }))
@@ -348,9 +345,7 @@ export function draftMoviesByFranchiseAndYear(
   const franchises: MovieCollectionDraft[] = [];
 
   mergedFranchiseMap.forEach((fData, fKey) => {
-    // A franchise requires 2 or more movies
     if (fData.items.length >= 2) {
-      // Sort movies within franchise: by part number or release year or date
       fData.items.sort((a, b) => {
         if (a.partNumber && b.partNumber) return a.partNumber - b.partNumber;
         if (a.year && b.year) return a.year - b.year;
@@ -386,7 +381,6 @@ export function draftMoviesByFranchiseAndYear(
     }
   });
 
-  // 3. Cluster Standalone Movies by Filename Release Year (falling back to Upload Year)
   const yearMap = new Map<string, MovieDraftItem[]>();
 
   movieItems.forEach((m) => {
@@ -401,7 +395,6 @@ export function draftMoviesByFranchiseAndYear(
 
   const yearCollections: MovieCollectionDraft[] = [];
 
-  // Sort year keys descending (2026, 2025, 2024...)
   const sortedYearKeys = Array.from(yearMap.keys()).sort((a, b) => {
     const numA = parseInt(a, 10) || 0;
     const numB = parseInt(b, 10) || 0;

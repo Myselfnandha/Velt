@@ -15,13 +15,11 @@ async def test_generator_cleanup_suspended_state():
             inner_cleaned_up = True
 
     gen = inner_stream()
-    # Pull 1 chunk to transition generator from AGEN_CREATED to AGEN_SUSPENDED
     first = await gen.asend(None)
     assert first == b"chunk_0"
     state = inspect.getasyncgenstate(gen)
     assert state == inspect.AGEN_SUSPENDED
 
-    # Simulate teardown: closing a suspended generator MUST execute finally block immediately
     if state in (inspect.AGEN_CREATED, inspect.AGEN_SUSPENDED):
         await gen.aclose()
 
@@ -44,7 +42,6 @@ async def test_generator_cleanup_created_state():
     state = inspect.getasyncgenstate(gen)
     assert state == inspect.AGEN_CREATED
 
-    # An un-entered generator transitions directly to AGEN_CLOSED upon aclose()
     if state in (inspect.AGEN_CREATED, inspect.AGEN_SUSPENDED):
         await gen.aclose()
 

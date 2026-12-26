@@ -125,6 +125,7 @@ def _collapse_rows(rows: List[MediaIndex]) -> List[Dict[str, Any]]:
     Collapses duplicate documents across chats using `COALESCE(document_id, 'row:' || id)`.
     Preserves the order of the first-seen representative row for each group.
     """
+    # dedupe identical telegram documents forwarded into multiple chats while keeping source provenance
     groups: Dict[str, List[MediaIndex]] = {}
     order: List[str] = []
     for r in rows:
@@ -225,7 +226,6 @@ async def get_library(
         all_items = [_serialize_row(r) for r in rows]
 
     total = len(all_items)
-    # Drop the 500 cap when category == "series" so shows are never cut in half
     if category == "series":
         paged = all_items[offset:]
     else:

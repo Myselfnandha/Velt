@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- API 31+ animated TPot.G splash matching TvMtprotoBootingScreen (#090A0C) -->
+    <style name="Theme.TGPowerSuite.TV" parent="Base.Theme.TGPowerSuite.TV">
+        <item name="android:windowBackground">@color/tv_splash_bg</item>
+        <item name="android:windowSplashScreenBackground">@color/tv_splash_bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_animated_icon</item>
+        <item name="android:windowSplashScreenAnimationDuration">900</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/tv_splash_bg</item>
+    </style>
+</resources>

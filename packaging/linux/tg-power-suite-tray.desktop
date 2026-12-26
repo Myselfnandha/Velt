@@ -1,6 +1,6 @@
 [Desktop Entry]
-Name=Velt Tray
-Comment=Linux System Tray Companion for Velt
+Name=TPot.G Tray
+Comment=Linux System Tray Companion for TPot.G
 Exec=__APP_DIR__/venv/bin/python __APP_DIR__/scripts/tray_app.py
 Icon=__APP_DIR__/assets/tg-power-suite.png
 Terminal=false

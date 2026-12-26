@@ -148,6 +148,7 @@ function formatMs(ms?: number | null): string {
 export const SettingsView: React.FC = () => {
   const { authStatus, setAuthModalOpen, refreshAuth, theme, setTheme, addToast } = useApp();
   const [activeSection, setActiveSection] = useState<SettingsSectionId>(() => {
+    // fall back to playback if a removed section id is still saved in storage
     const saved = readStorage('tg_settings_section', 'playback');
     return SETTINGS_SECTIONS.some((s) => s.id === saved)
       ? (saved as SettingsSectionId)
@@ -221,9 +222,6 @@ export const SettingsView: React.FC = () => {
   const [includeMinorUpdates, setIncludeMinorUpdates] = useState<boolean>(() => {
     return readStorage('tg_update_minor', 'false') === 'true';
   });
-  const [includeBetaUpdates, setIncludeBetaUpdates] = useState<boolean>(() => {
-    return readStorage('tg_update_beta', 'false') === 'true';
-  });
   const [updateInfo, setUpdateInfo] = useState<AppUpdateCheckResponse | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [installingUpdate, setInstallingUpdate] = useState(false);
@@ -284,7 +282,6 @@ export const SettingsView: React.FC = () => {
       const res = await api.getPlaybackDiagnostics();
       setPlaybackDiag(res);
     } catch {
-      // Non-critical diagnostic panel; keep silent on auth/network errors
     } finally {
       setLoadingDiag(false);
     }
@@ -297,7 +294,6 @@ export const SettingsView: React.FC = () => {
   const loadUpdateCheck = async (
     force = false,
     minorOverride?: boolean,
-    betaOverride?: boolean,
   ) => {
     if (checkingUpdate) return;
     setCheckingUpdate(true);
@@ -310,7 +306,6 @@ export const SettingsView: React.FC = () => {
       const res = await api.checkAppUpdate(
         force,
         minorOverride ?? includeMinorUpdates,
-        betaOverride ?? includeBetaUpdates,
       );
       setUpdateInfo(res);
       if (res.error) {
@@ -361,20 +356,8 @@ export const SettingsView: React.FC = () => {
     try {
       await api.setUpdatePreferences({ include_minor: enabled });
     } catch {
-      // Local preference still forwarded via query params
     }
-    void loadUpdateCheck(enabled, enabled, includeBetaUpdates);
-  };
-
-  const handleToggleBetaUpdates = async (enabled: boolean) => {
-    setIncludeBetaUpdates(enabled);
-    writeStorage('tg_update_beta', enabled ? 'true' : 'false');
-    try {
-      await api.setUpdatePreferences({ include_beta: enabled });
-    } catch {
-      // Local preference still forwarded via query params
-    }
-    void loadUpdateCheck(enabled, includeMinorUpdates, enabled);
+    void loadUpdateCheck(enabled, enabled);
   };
 
   const handleInstallUpdate = async () => {
@@ -384,7 +367,9 @@ export const SettingsView: React.FC = () => {
     setInstallResult(null);
     setRestartDismissed(false);
     try {
-      const res = await api.installAppUpdate();
+      const res = await api.installAppUpdate({
+        include_minor: includeMinorUpdates,
+      });
       setInstallResult(res);
       const isError = res.status === 'dirty_working_tree' || res.status === 'error';
       const needsAction = res.status === 'docker_manual' || res.status === 'downloaded_only' || res.status === 'macos_dmg_opened';
@@ -691,7 +676,6 @@ export const SettingsView: React.FC = () => {
 
   return (
     <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6 animate-in fade-in duration-300">
-      {/* Header */}
       <div className="flex items-center gap-3.5 pb-4 border-b border-border/70">
         <div className="w-10 h-10 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
           <Settings className="w-5 h-5" />
@@ -714,7 +698,6 @@ export const SettingsView: React.FC = () => {
         />
       )}
 
-      {/* Mobile Section Picker */}
       <div className="md:hidden">
         <label htmlFor="settings-section-picker" className="block text-xs font-medium text-foreground/80 mb-1.5">
           Settings section
@@ -733,7 +716,6 @@ export const SettingsView: React.FC = () => {
         </select>
       </div>
 
-      {/* Desktop Left Sidebar + Single Readable Column */}
       <div className="grid grid-cols-1 md:grid-cols-[230px_minmax(0,1fr)] gap-6 items-start">
         <nav aria-label="Settings sections" className="hidden md:flex flex-col gap-1 sticky top-4">
           {SETTINGS_SECTIONS.map((sec) => {
@@ -763,11 +745,9 @@ export const SettingsView: React.FC = () => {
             <p className="text-sm text-foreground/75 mt-0.5">{activeSectionMeta.description}</p>
           </div>
 
-          {/* 1. PLAYBACK */}
           {activeSection === 'playback' && (
             <div className="space-y-4">
               <div className="rounded-2xl border border-border/80 bg-card/90 divide-y divide-border/70 shadow-xs">
-                {/* Default player */}
                 <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1 max-w-md">
                     <div id="default-playback-launcher-label" className="text-sm font-medium text-foreground">
@@ -806,7 +786,6 @@ export const SettingsView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Audio language */}
                 <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1 max-w-md">
                     <label htmlFor="settings-audio-lang" className="text-sm font-medium text-foreground block">
@@ -832,7 +811,6 @@ export const SettingsView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Subtitle preference */}
                 <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1 max-w-md">
                     <label htmlFor="settings-sub-lang" className="text-sm font-medium text-foreground block">
@@ -859,7 +837,6 @@ export const SettingsView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Advanced playback */}
               <div className="rounded-2xl border border-border/80 bg-card/90 shadow-xs overflow-hidden">
                 <button
                   type="button"
@@ -881,7 +858,6 @@ export const SettingsView: React.FC = () => {
 
                 {advancedPlaybackOpen && (
                   <div className="border-t border-border/70 divide-y divide-border/70">
-                    {/* Seek prefetch (used by active player's stream pipeline) */}
                     <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div className="space-y-1 max-w-md">
                         <div className="text-sm font-medium text-foreground">Seek prefetch buffer</div>
@@ -906,7 +882,6 @@ export const SettingsView: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* VLC network cache: shown ONLY when VLC is selected */}
                     {preferredPlayer === 'vlc' && (
                       <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <div className="space-y-1 max-w-md">
@@ -938,10 +913,8 @@ export const SettingsView: React.FC = () => {
             </div>
           )}
 
-          {/* 2. TELEGRAM ACCOUNTS */}
           {activeSection === 'accounts' && (
             <div className="rounded-2xl border border-border/80 bg-card/90 divide-y divide-border/70 shadow-xs">
-              {/* Primary account */}
               <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1.5 max-w-md">
                   <div className="flex items-center gap-2">
@@ -986,7 +959,6 @@ export const SettingsView: React.FC = () => {
                 </Button>
               </div>
 
-              {/* Multi-account downloads & availability */}
               <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1 max-w-md">
                   <div className="flex flex-wrap items-center gap-2">
@@ -1030,7 +1002,6 @@ export const SettingsView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Additional accounts */}
               <div className="p-5 space-y-3.5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
@@ -1126,10 +1097,8 @@ export const SettingsView: React.FC = () => {
             </div>
           )}
 
-          {/* 3. STORAGE & OFFLINE */}
           {activeSection === 'storage' && (
             <div className="rounded-2xl border border-border/80 bg-card/90 divide-y divide-border/70 shadow-xs">
-              {/* Cache size & clear cache */}
               <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1 max-w-md">
                   <div className="flex items-center gap-2">
@@ -1183,7 +1152,6 @@ export const SettingsView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Save completed videos */}
               <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1 max-w-md">
                   <div className="flex items-center gap-2">
@@ -1203,7 +1171,6 @@ export const SettingsView: React.FC = () => {
                 />
               </div>
 
-              {/* Destination folder */}
               <div className="p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                 <div className="space-y-1 max-w-md">
                   <div className="text-sm font-medium text-foreground">Destination folder</div>
@@ -1221,10 +1188,8 @@ export const SettingsView: React.FC = () => {
             </div>
           )}
 
-          {/* 4. DEVICES & PAIRING */}
           {activeSection === 'devices' && (
             <div className="rounded-2xl border border-border/80 bg-card/90 divide-y divide-border/70 shadow-xs">
-              {/* LAN access status */}
               <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1 max-w-md">
                   <div className="text-sm font-medium text-foreground">LAN access status</div>
@@ -1237,7 +1202,6 @@ export const SettingsView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Generate pairing code */}
               <div className="p-5 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1 max-w-md">
@@ -1285,7 +1249,6 @@ export const SettingsView: React.FC = () => {
                 )}
               </div>
 
-              {/* Paired devices */}
               <div className="p-5 space-y-3">
                 <div className="text-sm font-medium text-foreground">Paired devices</div>
                 {lanDevices.filter((d) => !d.revoked).length > 0 ? (
@@ -1345,7 +1308,6 @@ export const SettingsView: React.FC = () => {
             </div>
           )}
 
-          {/* 5. APPEARANCE */}
           {activeSection === 'appearance' && (
             <div className="rounded-2xl border border-border/80 bg-card/90 p-5 space-y-4 shadow-xs">
               <div className="flex items-center justify-between gap-2">
@@ -1436,10 +1398,8 @@ export const SettingsView: React.FC = () => {
             </div>
           )}
 
-          {/* 6. SYSTEM */}
           {activeSection === 'system' && (
             <div className="space-y-5">
-              {/* Last playback diagnostics */}
               <div className="rounded-2xl border border-border/80 bg-card/90 p-5 space-y-4 shadow-xs">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -1563,7 +1523,6 @@ export const SettingsView: React.FC = () => {
                 )}
               </div>
 
-              {/* Backend Connection Test */}
               <div className="rounded-2xl border border-border/80 bg-card/90 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
                 <div className="space-y-1 max-w-md">
                   <div className="flex items-center gap-2">
@@ -1595,7 +1554,6 @@ export const SettingsView: React.FC = () => {
                 </Button>
               </div>
 
-              {/* App Updates */}
               <div className="rounded-2xl border border-border/80 bg-card/90 p-5 space-y-4 shadow-xs">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-1">
@@ -1651,7 +1609,7 @@ export const SettingsView: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div className="grid grid-cols-1 gap-3 pt-1">
                   <div className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-background/40 px-3.5 py-2.5">
                     <div className="space-y-0.5">
                       <div className="text-xs font-medium text-foreground">Minor updates</div>
@@ -1663,20 +1621,6 @@ export const SettingsView: React.FC = () => {
                       aria-label="Include minor updates"
                       checked={includeMinorUpdates}
                       onCheckedChange={(v) => void handleToggleMinorUpdates(v)}
-                      className="cursor-pointer"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-background/40 px-3.5 py-2.5">
-                    <div className="space-y-0.5">
-                      <div className="text-xs font-medium text-foreground">Beta-testing updates</div>
-                      <div className="text-[11px] text-foreground/70">
-                        Include pre-release and beta builds.
-                      </div>
-                    </div>
-                    <Switch
-                      aria-label="Include beta updates"
-                      checked={includeBetaUpdates}
-                      onCheckedChange={(v) => void handleToggleBetaUpdates(v)}
                       className="cursor-pointer"
                     />
                   </div>
@@ -1876,7 +1820,6 @@ export const SettingsView: React.FC = () => {
                 )}
               </div>
 
-              {/* Reset Preferences */}
               <div className="rounded-2xl border border-border/80 bg-card/90 p-5 space-y-4 shadow-xs">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1 max-w-md">

@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=Velt
+Name=TPot.G
 Comment=Turbo MTProto Uploader & High-Speed FDM Proxy for Telegram
 Exec=/usr/bin/env xdg-open http://localhost:8088
 Icon=tg-power-suite

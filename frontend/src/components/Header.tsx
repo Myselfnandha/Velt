@@ -4,6 +4,7 @@ import type { TabType } from '@/types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
+  CalendarClock,
   Clapperboard,
   Download,
   Flame,
@@ -31,6 +32,7 @@ export const Header: React.FC = () => {
   const [installPrompt, setInstallPrompt] = useState<any>(null);
 
   useEffect(() => {
+    // stash the deferred pwa install prompt so we can trigger it from our own button
     const handleBeforeInstall = (e: any) => {
       e.preventDefault();
       setInstallPrompt(e);
@@ -91,10 +93,16 @@ export const Header: React.FC = () => {
           ) : null,
       },
       {
+        id: 'releases',
+        label: 'Releases',
+        icon: <CalendarClock className="w-4 h-4" />,
+        shortcut: '3',
+      },
+      {
         id: 'settings',
         label: 'Settings',
         icon: <Settings className="w-4 h-4" />,
-        shortcut: '3',
+        shortcut: '4',
       },
     ],
     [activeUploadsCount, failedUploadsCount]
@@ -186,7 +194,6 @@ export const Header: React.FC = () => {
   return (
     <header className="sticky top-0 z-40 w-full border-b border-border/60 bg-card/90 backdrop-blur-xl transition-colors shrink-0">
       <div className="w-full px-3 sm:px-6 lg:px-8 h-13 sm:h-14 flex items-center justify-between gap-2 sm:gap-3">
-        {/* Brand Section */}
         <button
           type="button"
           onClick={() => setActiveTab('cinema')}
@@ -197,14 +204,13 @@ export const Header: React.FC = () => {
             <Send className="w-4 h-4 -rotate-12 translate-x-px" />
           </div>
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-            <span className="font-bold text-xs sm:text-sm tracking-tight text-foreground truncate">Velt</span>
+            <span className="font-bold text-xs sm:text-sm tracking-tight text-foreground truncate">TPot.G</span>
             <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-primary/35 text-primary bg-primary/10 shrink-0">
               PRO
             </Badge>
           </div>
         </button>
 
-        {/* Slidable ReUI Navigation Quick Access */}
         <div className="hidden md:flex items-center max-w-full overflow-hidden">
           <nav
             ref={navRef}
@@ -212,7 +218,6 @@ export const Header: React.FC = () => {
             aria-label="Main Navigation"
             className="relative flex items-center gap-1 p-1 rounded-2xl bg-muted/50 border border-border/60 overflow-x-auto scrollbar-none scroll-smooth shadow-inner"
           >
-            {/* Smooth Slidable Pill Indicator */}
             <div
               aria-hidden="true"
               className={`absolute left-0 top-1 bottom-1 rounded-xl bg-background border border-border/70 shadow-sm shadow-black/10 transition-[transform,width,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] will-change-transform pointer-events-none ${
@@ -261,15 +266,13 @@ export const Header: React.FC = () => {
           </nav>
         </div>
 
-        {/* Right Action Items */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
-          {/* PWA Install Button */}
           {installPrompt && (
             <Button
               variant="outline"
               size="sm"
               onClick={handleInstallApp}
-              aria-label="Install Velt as local app"
+              aria-label="Install TPot.G as local app"
               className="hidden sm:flex h-7 px-2 text-xs gap-1.5 border-primary/40 text-primary hover:bg-primary/10 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
@@ -318,7 +321,6 @@ export const Header: React.FC = () => {
             )}
           </Button>
 
-          {/* Telegram MTProto Auth Status Button */}
           <button
             onClick={() => setAuthModalOpen(true)}
             aria-label={
@@ -342,7 +344,6 @@ export const Header: React.FC = () => {
         </div>
       </div>
 
-      {/* Mobile Nav Bar */}
       <nav
         role="tablist"
         aria-label="Mobile Navigation"

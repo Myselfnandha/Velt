@@ -13,6 +13,12 @@ from pydantic import BaseModel, Field
 
 from app.auth import _get_verified_principal, verify_auth
 from app.services.series_tracker import series_tracker
+from app.services.show_bot_discovery import (
+    DEFAULT_STALE_DAYS,
+    MAX_STALE_DAYS,
+    MIN_STALE_DAYS,
+    show_bot_discovery,
+)
 
 logger = logging.getLogger("series_tracker_route")
 
@@ -60,6 +66,18 @@ class ScanRequest(BaseModel):
     limit_per_chat: int = Field(default=50, ge=5, le=200)
 
 
+class DiscoveryConfigRequest(BaseModel):
+    bot_ids: Optional[List[str]] = None
+    stale_days: Optional[int] = Field(default=None, ge=MIN_STALE_DAYS, le=MAX_STALE_DAYS)
+    public_only: Optional[bool] = None
+    clear_pause: bool = False
+
+
+class DiscoveryRunRequest(BaseModel):
+    rule_id: Optional[str] = None
+    undiscovered_only: bool = False
+
+
 async def _resolve_caller_scope(request: Request):
     """Resolve `(user_id, active_client_or_none)` honoring v3 tenant boundaries."""
     principal = _get_verified_principal(request)
@@ -90,6 +108,7 @@ async def _resolve_caller_scope(request: Request):
 async def get_series_tracker_state(request: Request, limit: int = 80) -> Dict[str, Any]:
     """Return tracked series rules, recent detected/upgraded episodes, and worker status."""
     user_id, _ = await _resolve_caller_scope(request)
+    # pull latest playback progress before returning rules so watched badges stay fresh
     await series_tracker.sync_watched_from_playback_history(user_id=user_id)
     rules = await series_tracker.list_rules(user_id=user_id)
     detections = await series_tracker.list_detections(
@@ -143,7 +162,22 @@ async def create_or_update_series_rule(
             client=client,
         )
 
-    return {"success": True, "rule": rule, "scan": scan_result}
+    discovery_scheduled = False
+    if payload.enabled and client is not None:
+        task = show_bot_discovery.schedule_discovery(
+            rule=rule,
+            client=client,
+            user_id=user_id,
+            reason="auto_new_show",
+        )
+        discovery_scheduled = task is not None
+
+    return {
+        "success": True,
+        "rule": rule,
+        "scan": scan_result,
+        "discovery_scheduled": discovery_scheduled,
+    }
 
 
 @router.patch("/rules/{rule_id}")
@@ -223,7 +257,7 @@ async def execute_detection_action(
     action: str,
     request: Request,
 ) -> Dict[str, Any]:
-    """Run an action (`save_me`, `download`, `watched`) for a detected episode release."""
+    """Run an action (`save_me`, `download`, `watched`, `unwatch`) for a detected episode release."""
     user_id, client = await _resolve_caller_scope(request)
     try:
         updated = await series_tracker.trigger_detection_action(
@@ -240,7 +274,7 @@ async def execute_detection_action(
     if updated is None:
         raise HTTPException(status_code=404, detail="Detected episode release not found.")
     resp: Dict[str, Any] = {"success": True, "detection": updated}
-    if action == "watched" and updated.get("rule_id"):
+    if action in ("watched", "unwatch") and updated.get("rule_id"):
         resp["rule"] = await series_tracker.get_rule(rule_id=updated["rule_id"], user_id=user_id)
     return resp
 
@@ -264,3 +298,108 @@ async def clear_watched_series_detections(
     user_id, _ = await _resolve_caller_scope(request)
     count = await series_tracker.clear_watched_detections(user_id=user_id, rule_id=rule_id)
     return {"success": True, "cleared": count}
+
+
+@router.get("/discovery/bots")
+async def list_discovery_bot_dialogs(request: Request, limit: int = 200) -> Dict[str, Any]:
+    """Auto-detect bot dialogs from the user's Telegram client."""
+    user_id, client = await _resolve_caller_scope(request)
+    if client is None:
+        raise HTTPException(status_code=503, detail="Telegram client is not connected yet.")
+    bots = await show_bot_discovery.list_bot_dialogs(client=client, limit=max(1, min(limit, 500)))
+    config = await show_bot_discovery.get_config(user_id=user_id)
+    return {
+        "success": True,
+        "bots": bots,
+        "configured_bot_ids": config["bot_ids"],
+    }
+
+
+@router.get("/discovery/config")
+async def get_discovery_config(request: Request) -> Dict[str, Any]:
+    """Get configured search bot IDs and periodic stale re-discovery threshold."""
+    user_id, _ = await _resolve_caller_scope(request)
+    config = await show_bot_discovery.get_config(user_id=user_id)
+    return {"success": True, **config}
+
+
+@router.put("/discovery/config")
+async def update_discovery_config(
+    payload: DiscoveryConfigRequest,
+    request: Request,
+) -> Dict[str, Any]:
+    """Update configured search bot IDs and/or stale_days threshold (5-7 days)."""
+    user_id, _ = await _resolve_caller_scope(request)
+    config = await show_bot_discovery.update_config(
+        user_id=user_id,
+        bot_ids=payload.bot_ids,
+        stale_days=payload.stale_days,
+        public_only=payload.public_only,
+        clear_pause=payload.clear_pause,
+    )
+    return {"success": True, **config}
+
+
+@router.post("/discovery/run")
+async def run_show_discovery(
+    request: Request,
+    payload: Optional[DiscoveryRunRequest] = None,
+) -> Dict[str, Any]:
+    """Trigger manual discovery for one show rule, or one-time discovery for undiscovered shows."""
+    user_id, client = await _resolve_caller_scope(request)
+    if client is None:
+        raise HTTPException(status_code=503, detail="Telegram client is not connected yet.")
+
+    req = payload or DiscoveryRunRequest()
+    if req.rule_id:
+        rule = await series_tracker.get_rule(rule_id=req.rule_id, user_id=user_id)
+        if rule is None:
+            raise HTTPException(status_code=404, detail="Tracked series rule not found.")
+        result = await show_bot_discovery.discover_for_rule(
+            rule=rule,
+            client=client,
+            user_id=user_id,
+            reason="manual",
+        )
+        return {"success": True, "results": [result]}
+
+    rules = await series_tracker.list_rules(user_id=user_id)
+    if req.undiscovered_only:
+        results = await show_bot_discovery.run_one_time_discovery(
+            rules=rules,
+            client=client,
+            user_id=user_id,
+        )
+    else:
+        results = []
+        for rule in rules:
+            if not rule.get("enabled", True):
+                continue
+            res = await show_bot_discovery.discover_for_rule(
+                rule=rule,
+                client=client,
+                user_id=user_id,
+                reason="manual_all",
+            )
+            results.append(res)
+    return {"success": True, "results": results}
+
+
+@router.get("/discovery/{rule_id}")
+async def get_show_discovery_status(
+    rule_id: str,
+    request: Request,
+    limit: int = 50,
+) -> Dict[str, Any]:
+    """Read discovery status and log entries for a tracked show."""
+    user_id, _ = await _resolve_caller_scope(request)
+    rule = await series_tracker.get_rule(rule_id=rule_id, user_id=user_id)
+    if rule is None:
+        raise HTTPException(status_code=404, detail="Tracked series rule not found.")
+    status = await show_bot_discovery.get_rule_status(
+        rule_id=rule_id,
+        user_id=user_id,
+        include_logs=True,
+        log_limit=limit,
+    )
+    return {"success": True, **status}

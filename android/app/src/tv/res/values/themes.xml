@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- TV Theme - Dark first, optimized for 10-foot UI -->
-    <style name="Theme.TGPowerSuite.TV" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="android:windowBackground">@color/tv_bg</item>
-        <item name="android:colorBackground">@color/tv_bg</item>
-        <item name="android:statusBarColor">@color/tv_bg</item>
-        <item name="android:navigationBarColor">@color/tv_bg</item>
+    <!-- TV Theme - Dark first, optimized for 10-foot UI & seamless splash handoff -->
+    <style name="Base.Theme.TGPowerSuite.TV" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@drawable/bg_tv_splash</item>
+        <item name="android:colorBackground">@color/tv_splash_bg</item>
+        <item name="android:statusBarColor">@color/tv_splash_bg</item>
+        <item name="android:navigationBarColor">@color/tv_splash_bg</item>
         <item name="colorPrimary">@color/tv_accent_primary</item>
-        <item name="colorPrimaryDark">@color/tv_bg</item>
+        <item name="colorPrimaryDark">@color/tv_splash_bg</item>
         <item name="colorAccent">@color/tv_accent_secondary</item>
         <item name="android:textColorPrimary">@color/tv_text_primary</item>
         <item name="android:textColorSecondary">@color/tv_text_secondary</item>
@@ -36,6 +36,8 @@
         <item name="tv_error_container">@color/tv_error_container</item>
         <item name="tv_on_error">@color/tv_on_error</item>
     </style>
+
+    <style name="Theme.TGPowerSuite.TV" parent="Base.Theme.TGPowerSuite.TV" />
 
     <!-- Base TV widget style -->
     <style name="Widget.TGPowerSuite.TV" parent="" />

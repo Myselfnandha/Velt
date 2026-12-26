@@ -166,7 +166,6 @@ class NetworkService:
 
             bin_path = CLOUDFLARED_BIN
             if not bin_path.exists() or not os.access(bin_path, os.X_OK):
-                # Check system path
                 import shutil
                 sys_bin = shutil.which("cloudflared")
                 if sys_bin:
@@ -195,7 +194,6 @@ class NetworkService:
                 logger.error(self._tunnel_error)
                 return {"active": False, "url": None, "error": self._tunnel_error}
 
-            # Monitor output to extract https://*.trycloudflare.com URL
             url_future: asyncio.Future[str] = asyncio.get_event_loop().create_future()
 
             async def read_stream(stream, name):

@@ -63,7 +63,6 @@ def _validate_watch_dir(raw_path: str | Path) -> Path:
         if p == forbidden or p.is_relative_to(forbidden):
             raise ValueError(f"Watch directory '{p}' points to restricted system path '{forbidden}'.")
     for app_sensitive in (SESSION_DIR.resolve(), DATA_DIR.resolve(), TEMP_UPLOAD_DIR.resolve(), ROOT_DIR.resolve()):
-        # Allow subdirectories only if explicitly under downloads/sync, never repo root / sessions / data / .git
         if p == app_sensitive or (app_sensitive != ROOT_DIR.resolve() and p.is_relative_to(app_sensitive)):
             raise ValueError(f"Watch directory '{p}' cannot overlap internal app directory '{app_sensitive}'.")
     if (p / ".env").exists() or (p / ".git").exists():
@@ -112,7 +111,6 @@ class FolderWatcherDaemon:
                 )
             """)
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_synced_mtime ON synced_files(last_mtime DESC)")
-            # Recover any files interrupted mid-upload from a previous run
             cursor.execute("UPDATE synced_files SET status = 'pending' WHERE status = 'uploading'")
             conn.commit()
 
@@ -285,7 +283,6 @@ class FolderWatcherDaemon:
             """, (now, str(chat_id), message_id, path_str))
             conn.commit()
 
-        # Handle post-upload auto-delete if enabled
         if self._delete_after_upload:
             try:
                 p = Path(filepath)
@@ -371,5 +368,4 @@ class FolderWatcherDaemon:
         return self.get_status()
 
 
-# Global singleton folder watcher daemon
 folder_watcher = FolderWatcherDaemon()

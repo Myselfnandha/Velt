@@ -32,7 +32,7 @@ def _notify(title: str, message: str) -> None:
     if sys.platform != "win32" and shutil.which("notify-send"):
         try:
             subprocess.Popen(
-                ["notify-send", "-a", "Velt", title, message],
+                ["notify-send", "-a", "TPot.G", title, message],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
@@ -114,6 +114,7 @@ def _running_process_names() -> set[str]:
 
 def _is_process_running(proc_name: str) -> bool:
     target = proc_name.lower()
+    # linux /proc/pid/comm truncates process names to 15 chars, check both full and sliced
     if target in _running_process_names() or target[:15] in _running_process_names():
         return True
     if shutil.which("pgrep"):
@@ -135,14 +136,12 @@ def _open_url_nonblocking(url: str) -> None:
     if sys.platform != "win32":
         clean_env = _clean_browser_env()
 
-        # 1. Respect explicit BROWSER env var if configured
         browser_env = os.environ.get("BROWSER", "").strip()
         if browser_env:
             browser_bin = shutil.which(browser_env)
             if browser_bin and _spawn_browser_cmd([browser_bin, url], clean_env):
                 return
 
-        # 2. Prefer an already-running browser so tabs open in the user's active session
         running = _running_process_names()
         for proc_names, binaries in _BROWSER_SPECS:
             if any(p in running or p[:15] in running or _is_process_running(p) for p in proc_names):
@@ -151,14 +150,12 @@ def _open_url_nonblocking(url: str) -> None:
                     if resolved and _spawn_browser_cmd([resolved, url], clean_env):
                         return
 
-        # 3. Direct browser binary fallback (avoids XFCE exo-open I/O error and Firefox/GTK crash)
         for _, binaries in _BROWSER_SPECS:
             for candidate in binaries:
                 resolved = shutil.which(candidate)
                 if resolved and _spawn_browser_cmd([resolved, url], clean_env):
                     return
 
-        # 4. gtk-launch with concrete default-web-browser .desktop (skipping broken xfce4-web-browser)
         if shutil.which("xdg-settings") and shutil.which("gtk-launch"):
             try:
                 desktop_id = subprocess.check_output(
@@ -239,7 +236,7 @@ def get_tray_icon_image() -> Image.Image:
 
 def _schedule_series_scan() -> None:
     if _main_loop is None or _main_loop.is_closed():
-        _notify("Velt", "Server loop is still starting up.")
+        _notify("TPot.G", "Server loop is still starting up.")
         return
 
     async def _run_scan():
@@ -256,7 +253,7 @@ def _schedule_series_scan() -> None:
             logger.warning(f"Tray series scan failed: {exc}")
             _notify("Series Scan Failed", str(exc))
 
-    _notify("Velt", "Scanning Telegram for tracked series...")
+    _notify("TPot.G", "Scanning Telegram for tracked series...")
     asyncio.run_coroutine_threadsafe(_run_scan(), _main_loop)
 
 
@@ -279,7 +276,7 @@ def _resume_uploads() -> None:
 
 
 def _restart_server() -> None:
-    _notify("Velt", "Restarting server...")
+    _notify("TPot.G", "Restarting server...")
     if _is_systemd_service() and shutil.which("systemctl"):
         subprocess.Popen(
             ["systemctl", "--user", "restart", "tg-power-suite.service"],
@@ -321,16 +318,16 @@ def start_tray_service(port: int = PORT) -> bool:
 
         def on_copy_url(icon, item):
             if _copy_text_to_clipboard(base_url):
-                _notify("Velt", f"Copied {base_url} to clipboard.")
+                _notify("TPot.G", f"Copied {base_url} to clipboard.")
             else:
-                _notify("Velt", f"Local URL: {base_url}")
+                _notify("TPot.G", f"Local URL: {base_url}")
 
         def on_hide_tray(icon, item):
             logger.info("Tray icon hidden by user; server continues running.")
             stop_tray_service()
 
         menu = pystray.Menu(
-            pystray.MenuItem(f"Velt • Running (:{port})", None, enabled=False),
+            pystray.MenuItem(f"TPot.G • Running (:{port})", None, enabled=False),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Open Cinema", open_tab("cinema"), default=True),
             pystray.MenuItem("Open Sniffer", open_tab("sniffer")),
@@ -352,7 +349,7 @@ def start_tray_service(port: int = PORT) -> bool:
         _tray_icon = pystray.Icon(
             "tpot_g",
             image,
-            f"Velt (:{port})",
+            f"TPot.G (:{port})",
             menu,
         )
 

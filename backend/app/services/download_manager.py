@@ -97,6 +97,7 @@ class DownloadManager:
 
     def start(self):
         self._is_running = True
+        # rebuild the queue if start() is called on a new event loop (e.g. pytest)
         try:
             current_loop = asyncio.get_running_loop()
             if hasattr(self._queue, "_loop") and getattr(self._queue, "_loop") not in (None, current_loop):
@@ -137,7 +138,6 @@ class DownloadManager:
         validated_url = await validate_public_http_url(url)
         task_id = f"dl_{uuid.uuid4().hex[:10]}"
 
-        # Derive sanitized single-segment filename and guarantee path stays within DOWNLOADS_DIR
         inferred_name = validated_url.split("?")[0].split("/")[-1].strip() or f"download_{task_id}.bin"
         raw_filename = custom_filename.strip() if custom_filename and custom_filename.strip() else inferred_name
         filename = sanitize_safe_filename(raw_filename, fallback=f"download_{task_id}.bin")
@@ -253,8 +253,6 @@ class DownloadManager:
             timeout = httpx.Timeout(connect=30.0, read=120.0, write=30.0, pool=None)
             async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
                 max_redirects = 5
-                # Re-validate redirects cleanly without keeping intermediate response streams open,
-                # and re-open range requests after pause so network sockets don't stall across pause waits.
                 while True:
                     if not task.pause_event.is_set():
                         task.status = DownloadStatus.PAUSED
@@ -269,12 +267,10 @@ class DownloadManager:
                     req_headers = {"Range": f"bytes={resume_offset}-"} if resume_offset > 0 else {}
                     current_url = await validate_public_http_url(task.url)
 
-                    # Resolve redirect chain cleanly before opening final body stream, validating every hop
                     final_url = current_url
                     for _ in range(max_redirects + 1):
                         await validate_public_http_url(final_url)
                         async with client.stream("GET", final_url, headers=req_headers) as probe_resp:
-                            # Reject DNS rebinding / non-public peer if exposed by underlying stream
                             try:
                                 stream = probe_resp.extensions.get("network_stream")
                                 if stream is not None and hasattr(stream, "get_extra_info"):
@@ -343,9 +339,7 @@ class DownloadManager:
                                         self._notify(task)
 
                             if paused_mid_stream:
-                                # Break out of redirect loop to close socket & wait on pause_event
                                 break
-                            # Completed full body transfer cleanly
                             paused_mid_stream = False
                             break
                     else:

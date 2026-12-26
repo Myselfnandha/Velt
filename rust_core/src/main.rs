@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use crate::safety::AntiBanPacer;
 use crate::session::{sanitize_tenant_component, MultiAccountSessionPool};
-use crate::stream::{StreamEngine, StreamPriority, MAX_CHUNK_SIZE_BYTES};
+use crate::stream::{is_runner_dropped_error, StreamEngine, StreamPriority, MAX_CHUNK_SIZE_BYTES};
 use crate::upload::UploadEngine;
 
 pub struct AppState {
@@ -148,9 +148,34 @@ struct EnsureDcAuthedRequest {
     tenant_id: Option<String>,
 }
 
+fn deserialize_seconds_u64<'de, D>(deserializer: D) -> Result<u64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val = serde_json::Value::deserialize(deserializer)?;
+    match val {
+        serde_json::Value::Number(n) => {
+            if let Some(u) = n.as_u64() {
+                Ok(u)
+            } else if let Some(i) = n.as_i64() {
+                Ok(i.max(0) as u64)
+            } else if let Some(f) = n.as_f64() {
+                if !f.is_finite() {
+                    return Err(serde::de::Error::custom("seconds must be finite"));
+                }
+                Ok(f.max(0.0).ceil() as u64)
+            } else {
+                Err(serde::de::Error::custom("invalid numeric seconds"))
+            }
+        }
+        _ => Err(serde::de::Error::custom("seconds must be a number")),
+    }
+}
+
 #[derive(Deserialize)]
 struct ReportFloodRequest {
     account_idx: usize,
+    #[serde(deserialize_with = "deserialize_seconds_u64")]
     seconds: u64,
     tenant_id: Option<String>,
 }
@@ -249,7 +274,7 @@ async fn register_session_handler(
         }
     }
 
-    let (bulk_client, bulk_abort, express_client, express_abort) =
+    let (bulk_client, bulk_handle, bulk_abort, express_client, express_handle, express_abort) =
         session::create_dual_lane_clients_with_runner_scoped(
             &payload.session_string,
             payload.api_id,
@@ -269,8 +294,10 @@ async fn register_session_handler(
             &tenant_id,
             acc_idx,
             bulk_client,
+            bulk_handle,
             bulk_abort,
             express_client,
+            express_handle,
             express_abort,
         )
         .await;
@@ -354,6 +381,12 @@ async fn fetch_chunk_handler(
         ));
     }
 
+    let effective_prio = match payload.priority.as_deref() {
+        Some("high") | Some("player") => StreamPriority::High,
+        _ => StreamPriority::Bulk,
+    };
+    let is_express = effective_prio == StreamPriority::High;
+
     let selected_idx = if let Some(idx) = payload.account_idx {
         if !indices.contains(&idx) {
             return Err((
@@ -365,15 +398,23 @@ async fn fetch_chunk_handler(
     } else {
         let req_idx = state.request_counter.fetch_add(1, Ordering::Relaxed);
         let mut chosen = indices[req_idx % indices.len()];
-        if state
+        let chosen_unhealthy = state
             .pacer
             .is_account_cooling_scoped(&tenant_id, chosen)
             .await
-            && indices.len() > 1
-        {
+            || !state
+                .pool
+                .is_runner_alive(&tenant_id, chosen, is_express)
+                .await;
+        if chosen_unhealthy && indices.len() > 1 {
             for step in 1..indices.len() {
                 let alt = indices[(req_idx + step) % indices.len()];
-                if !state.pacer.is_account_cooling_scoped(&tenant_id, alt).await {
+                if !state.pacer.is_account_cooling_scoped(&tenant_id, alt).await
+                    && state
+                        .pool
+                        .is_runner_alive(&tenant_id, alt, is_express)
+                        .await
+                {
                     chosen = alt;
                     break;
                 }
@@ -393,18 +434,22 @@ async fn fetch_chunk_handler(
         ));
     }
 
-    let effective_prio = match payload.priority.as_deref() {
-        Some("high") | Some("player") => StreamPriority::High,
-        _ => StreamPriority::Bulk,
-    };
-
-    let client = state
+    if !state
         .pool
-        .get_scoped_lane_client(
-            &tenant_id,
-            selected_idx,
-            effective_prio == StreamPriority::High,
-        )
+        .is_runner_alive(&tenant_id, selected_idx, is_express)
+        .await
+    {
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            format!(
+                "SenderPoolRunner exited for account {selected_idx} (express={is_express}); re-register session"
+            ),
+        ));
+    }
+
+    let (client, pool_handle) = state
+        .pool
+        .get_scoped_lane_client_and_handle(&tenant_id, selected_idx, is_express)
         .await
         .ok_or((
             StatusCode::BAD_REQUEST,
@@ -439,25 +484,26 @@ async fn fetch_chunk_handler(
     };
 
     let t0 = std::time::Instant::now();
-    let fetch_fut = state.stream_engine.fetch_chunk(
+    let fetch_fut = state.stream_engine.fetch_chunk_with_handle(
         &client,
+        pool_handle.as_ref(),
         &tenant_id,
         payload.dc_id,
         payload.doc_id,
         payload.access_hash,
-        file_ref,
+        file_ref.clone(),
         payload.offset,
         payload.limit,
         effective_prio,
         selected_idx,
     );
-    let res = if let Some((sess_id, req_gen, notify)) = cancel_notify {
+    let mut res = if let Some((ref sess_id, req_gen, ref notify)) = cancel_notify {
         tokio::pin!(fetch_fut);
         loop {
             tokio::select! {
                 r = &mut fetch_fut => break r,
                 _ = notify.notified() => {
-                    if state.stream_engine.is_session_generation_obsolete(&tenant_id, &sess_id, req_gen).await {
+                    if state.stream_engine.is_session_generation_obsolete(&tenant_id, sess_id, req_gen).await {
                         state.chunks_cancelled.fetch_add(1, Ordering::Relaxed);
                         guard.finished = true;
                         return Err((StatusCode::CONFLICT, "Stream request cancelled by newer seek".to_string()));
@@ -468,6 +514,53 @@ async fn fetch_chunk_handler(
     } else {
         fetch_fut.await
     };
+
+    // retry once if a concurrent re-register swapped the sender runner mid-flight
+    if let Err(ref e) = res {
+        if is_runner_dropped_error(e)
+            && state
+                .pool
+                .is_runner_alive(&tenant_id, selected_idx, is_express)
+                .await
+        {
+            if let Some((fresh_client, fresh_handle)) = state
+                .pool
+                .get_scoped_lane_client_and_handle(&tenant_id, selected_idx, is_express)
+                .await
+            {
+                let retry_fut = state.stream_engine.fetch_chunk_with_handle(
+                    &fresh_client,
+                    fresh_handle.as_ref(),
+                    &tenant_id,
+                    payload.dc_id,
+                    payload.doc_id,
+                    payload.access_hash,
+                    file_ref,
+                    payload.offset,
+                    payload.limit,
+                    effective_prio,
+                    selected_idx,
+                );
+                res = if let Some((ref sess_id, req_gen, ref notify)) = cancel_notify {
+                    tokio::pin!(retry_fut);
+                    loop {
+                        tokio::select! {
+                            r = &mut retry_fut => break r,
+                            _ = notify.notified() => {
+                                if state.stream_engine.is_session_generation_obsolete(&tenant_id, sess_id, req_gen).await {
+                                    state.chunks_cancelled.fetch_add(1, Ordering::Relaxed);
+                                    guard.finished = true;
+                                    return Err((StatusCode::CONFLICT, "Stream request cancelled by newer seek".to_string()));
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    retry_fut.await
+                };
+            }
+        }
+    }
     guard.finished = true;
 
     let bytes = match res {
@@ -496,6 +589,8 @@ async fn fetch_chunk_handler(
                 StatusCode::TOO_MANY_REQUESTS
             } else if e.contains("FILE_REFERENCE_EXPIRED") || e.contains("INVALID_CHUNK_BOUNDS") {
                 StatusCode::BAD_REQUEST
+            } else if is_runner_dropped_error(&e) {
+                StatusCode::SERVICE_UNAVAILABLE
             } else {
                 StatusCode::BAD_GATEWAY
             };
@@ -772,6 +867,7 @@ async fn report_flood_handler(
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    // compare tokens in constant time so bearer auth doesn't leak length/prefix timing
     let len_diff = a.len() ^ b.len();
     let max_len = a.len().max(b.len());
     let mut diff = 0u8;
@@ -801,6 +897,7 @@ async fn auth_middleware(
 }
 
 pub fn build_app_state(auth_token: String) -> Arc<AppState> {
+    // dial back cache and concurrency limits on render's small free-tier memory ceiling
     let is_render_free = std::env::var("DEPLOYMENT_PROFILE")
         .map(|v| v.trim().eq_ignore_ascii_case("render_free"))
         .unwrap_or(false);
@@ -924,7 +1021,6 @@ mod tests {
             b"Bearer wrong_token_12345"
         ));
 
-        // Direct handler validation tests (zero network sockets required)
         let bad_chunk = fetch_chunk_handler(
             State(Arc::clone(&state)),
             Json(FetchChunkRequest {
@@ -989,5 +1085,24 @@ mod tests {
         assert_eq!(unreg.0["success"], true);
         let _router = build_router(state);
         assert_eq!(Method::POST.as_str(), "POST");
+    }
+
+    #[test]
+    fn test_report_flood_request_accepts_int_and_float_seconds() {
+        let req_int: ReportFloodRequest =
+            serde_json::from_str(r#"{"account_idx":0,"seconds":708}"#).unwrap();
+        assert_eq!(req_int.seconds, 708);
+
+        let req_float: ReportFloodRequest =
+            serde_json::from_str(r#"{"account_idx":0,"seconds":708.0}"#).unwrap();
+        assert_eq!(req_float.seconds, 708);
+
+        let req_frac: ReportFloodRequest =
+            serde_json::from_str(r#"{"account_idx":0,"seconds":12.2}"#).unwrap();
+        assert_eq!(req_frac.seconds, 13);
+
+        let req_neg: ReportFloodRequest =
+            serde_json::from_str(r#"{"account_idx":0,"seconds":-5.0}"#).unwrap();
+        assert_eq!(req_neg.seconds, 0);
     }
 }

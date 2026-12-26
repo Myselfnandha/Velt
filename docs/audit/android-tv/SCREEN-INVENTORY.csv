@@ -1,0 +1,13 @@
+Screen,Location,Reachability,Default Focus,Key Notes
+MTProto Booting Splash,TvAppShell.kt:336,Reachable,None,Loading progress
+Auth Gate (API/QR/Phone/OTP/2FA/Error),TvAuthGateScreen.kt / TvAuthGateContent.kt,Reachable,primaryFocus,Hide errorMsg on GateState.Error
+Top Header (Wide & Compact),TvComponents.kt:1229,Reachable,activeHeaderFocus,onRefresh unused; Settings lacks onDown
+Cinema (Dock + Topics + 5-col Grid),TvCinemaScreen.kt / TvCinemaContent.kt,Reachable,firstVisibleChatFocus / firstMediaFocus,Bypasses VM; 10-12sp metadata
+Cinema Detail Hero Overlay,TvCinemaContent.kt:1169,Reachable,playFocus,Missing focus restore on close; hardcoded colors
+Settings (6 sections),TvSettingsScreen.kt / TvSettingsContent.kt,Reachable,categoryRequesters[cat],Theme persists on focus; stubbed rows
+Settings Choice Drawer,TvSettingsContent.kt:1214,Reachable,optionRequesters[selected],Fixed Back priority; clean pill UI
+OTA Startup Pill & Update Dialog,TvAppShell.kt:612 / TvComponents.kt:1487,Reachable,downloadFocus / hideFocus,No origin focus restore on dismiss
+MpvNovaPlayerActivity (libmpv/Exo),MpvNovaPlayerActivity.kt,Reachable,control bar,No AudioFocus/MediaSession; un-debounced seek
+TvPlayerScreen (Compose ExoPlayer),TvPlayerScreen.kt,Reachable,playPauseFocus / retryFocus,decoderFallback=false; never clears progress
+TvDashboardScreen (Sniffer),TvDashboardScreen.kt,Unreachable,scanFocus,Dead code in 2-tab nav
+TvChatsScreen (Messaging),TvChatsScreen.kt,Unreachable,none,Dead code in 2-tab nav

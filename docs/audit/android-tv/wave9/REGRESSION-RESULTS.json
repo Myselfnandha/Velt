@@ -1,0 +1,20 @@
+{
+  "wave": 9,
+  "rust_fmt": "PASS",
+  "rust_clippy": "PASS",
+  "rust_unit_tests": "PASS",
+  "tg_core_common_tests": "PASS",
+  "tv_debug_unit_tests": "PASS",
+  "phone_debug_unit_tests": "PASS",
+  "tv_debug_build": "PASS (0 warnings)",
+  "tv_preview_compile": "PASS (0 warnings)",
+  "tv_release_4abi_build": "PASS (universal + 4 splits, all 13/13 libs OK)",
+  "abi_ci_enforcement": "PASS (.github/workflows/android.yml:291, negative fixture exit 1)",
+  "sqlite_instrumentation_v7": "PASS (2/2 on TPotG-TV-Test)",
+  "focus_grid_hero_back_10x": "PASS (10/10 exact bounds)",
+  "exoplayer_h264_720p_playback": "PASS (5/5 trials, c2.goldfish.h264.decoder)",
+  "libmpv_h264_and_hevc10_playback": "PASS (5/5 synth + live Telegram MKV)",
+  "r8_isolated_avd_runtime": "NOT_RUN (TPotG-TV-R8 AVD created; run after endurance soak)",
+  "endurance_1800s_soak": "PARTIAL (60s/1800s captured before daemon cancel: 168.1-168.5 MB PSS, 0 crashes/ANRs/errors; see ENDURANCE-SAMPLES.csv)",
+  "physical_tv_validation": "BLOCKED (hardware not connected)"
+}

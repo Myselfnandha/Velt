@@ -19,11 +19,22 @@ object TvTokens {
     val ButtonRadius = 10.dp
     val ButtonRadiusSmall = 8.dp
     val PillRadius = 22.dp
+    val SortPillRadius = 18.dp
+    val BadgeRadius = 6.dp
+    val DrawerRadius = 20.dp
+
+    const val DockWidthFraction = 0.25f
+    const val GridWidthFraction = 0.75f
+
+    val AvatarSizeSmall = 28.dp
+    val AvatarSizeMedium = 36.dp
 
     val BorderThin = 1.dp
-    val FocusRingWidth = 3.dp
-    val FocusRingWidthFilled = 3.dp
-    const val FocusScale = 1.025f
+    val FocusRingWidth = 2.5.dp
+    val FocusRingWidthFilled = 2.5.dp
+    val FocusInnerRingWidth = 2.dp
+    val FocusElevation = 10.dp
+    const val FocusScale = 1.03f
     const val PressScale = 0.96f
-    const val CardFocusScale = 1.05f
+    const val CardFocusScale = 1.045f
 }

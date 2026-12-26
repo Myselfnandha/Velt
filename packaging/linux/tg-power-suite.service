@@ -1,5 +1,5 @@
 [Unit]
-Description=Velt (Telegram MTProto Turbo Uploader & FDM Proxy)
+Description=TPot.G (Telegram MTProto Turbo Uploader & FDM Proxy)
 After=network.target network-online.target
 Wants=network-online.target
 

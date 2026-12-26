@@ -10,7 +10,6 @@
 export const scrollRightSideToTop = (smooth = true) => {
   const behavior: ScrollBehavior = smooth ? 'smooth' : 'auto';
 
-  // 1. Scroll window and documentElement
   if (typeof window !== 'undefined') {
     try {
       window.scrollTo({ top: 0, behavior });
@@ -35,7 +34,6 @@ export const scrollRightSideToTop = (smooth = true) => {
       }
     }
 
-    // 2. Scroll <main> element if present
     const mainEl = document.querySelector('main');
     if (mainEl) {
       try {
@@ -45,7 +43,6 @@ export const scrollRightSideToTop = (smooth = true) => {
       }
     }
 
-    // 3. Scroll cinema files catalog element to top
     const filesCatalog = document.getElementById('cinema-files-catalog');
     if (filesCatalog) {
       try {

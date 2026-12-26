@@ -65,6 +65,7 @@ class NetworkMonitor:
         has_netlink = hasattr(socket, "AF_NETLINK") and hasattr(socket, "NETLINK_ROUTE")
         netlink_started = False
 
+        # prefer linux netlink for instant link-drop events; poll on mac/windows or restricted containers
         if has_netlink:
             try:
                 self._sock = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_ROUTE)
@@ -173,6 +174,7 @@ class NetworkMonitor:
 
             try:
                 from app.services.rust_bridge import rust_bridge
+                rust_bridge.invalidate_dc_auth()
                 rust_bridge.trip_circuit(15.0)
             except Exception:
                 pass
@@ -220,7 +222,7 @@ class NetworkMonitor:
             try:
                 from app.services.rust_bridge import rust_bridge
                 from app.task_utils import spawn_background_task
-                rust_bridge.reset_circuit()
+                rust_bridge.on_network_reconnected()
                 spawn_background_task(rust_bridge.ensure_sessions_registered(), name="netmon_rust_reg", task_logger=logger)
             except Exception:
                 pass

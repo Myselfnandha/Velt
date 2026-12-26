@@ -47,7 +47,6 @@ def _parse_candidate_key(var_name: str, val: str) -> bytes:
         )
 
     if var_name == "SESSION_VAULT_MASTER_KEY":
-        # 1. 64-character hex string
         if len(clean) == 64:
             try:
                 decoded = bytes.fromhex(clean)
@@ -55,14 +54,12 @@ def _parse_candidate_key(var_name: str, val: str) -> bytes:
                     return decoded
             except Exception:
                 pass
-        # 2. Base64 string
         try:
             decoded = base64.b64decode(clean, validate=True)
             if len(decoded) == 32:
                 return decoded
         except Exception:
             pass
-        # 3. Raw 32 UTF-8 bytes
         if len(clean.encode("utf-8")) == 32:
             return clean.encode("utf-8")
         raise SessionEncryptionError(
@@ -110,12 +107,12 @@ def _get_or_create_master_key() -> bytes:
                 )
         return first_key
 
-    # Production gate: Enforce externally injected master key on production / Render
     is_production = (
         os.getenv("APP_ENV", "").lower() in ("production", "prod")
         or os.getenv("RENDER", "").lower() in ("true", "1")
         or os.getenv("ENVIRONMENT", "").lower() == "production"
     )
+    # refuse to auto-generate in prod or sessions become undecryptable after restart
     if is_production:
         raise SessionEncryptionError(
             "CRITICAL: In production / Render deployment, encryption master key "
@@ -124,7 +121,6 @@ def _get_or_create_master_key() -> bytes:
             "as it causes permanent session loss on container restart."
         )
 
-    # Fallback to local protected master key file (Development/Testing only)
     try:
         if KEY_FILE.exists():
             key_data = KEY_FILE.read_bytes()
@@ -133,7 +129,6 @@ def _get_or_create_master_key() -> bytes:
     except Exception:
         pass
 
-    # Generate new 256-bit key
     new_key = AESGCM.generate_key(bit_length=256)
     try:
         KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -191,7 +186,7 @@ def encrypt_session_string(
     key = _key_manager.get_key(key_version)
     aesgcm = AESGCM(key)
 
-    # 96-bit (12-byte) cryptographically secure random nonce
+    # random 96-bit nonce per encryption; aad binds ciphertext to tenant + account
     nonce = os.urandom(12)
     aad = build_aad(tenant_id, telegram_account_id, key_version)
 

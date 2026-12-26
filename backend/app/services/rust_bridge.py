@@ -1,4 +1,5 @@
 import os
+import math
 import time
 import base64
 import logging
@@ -47,20 +48,23 @@ def _get_or_create_auth_token() -> str:
     from app.config import DATA_DIR
     token_file = DATA_DIR / ".rust_core_token"
     try:
-        if token_file.exists():
-            content = token_file.read_text().strip()
-            if content:
-                os.environ["TG_RUST_CORE_AUTH_TOKEN"] = content
-                return content
-    except Exception:
+        content = token_file.read_text().strip()
+        if content:
+            os.environ["TG_RUST_CORE_AUTH_TOKEN"] = content
+            return content
+    except FileNotFoundError:
         pass
+    except Exception as read_err:
+        # fail loud if token file exists but isn't readable instead of silently rotating and breaking sidecar auth
+        logger.warning(f"Failed to read {token_file}: {read_err}; refusing to silently rotate token")
+        raise RuntimeError(f"Unable to read Rust core auth token at {token_file}: {read_err}") from read_err
     new_token = secrets.token_hex(32)
     try:
         token_file.parent.mkdir(parents=True, exist_ok=True)
         token_file.write_text(new_token)
         os.chmod(token_file, 0o600)
-    except Exception:
-        pass
+    except Exception as write_err:
+        logger.warning(f"Failed to persist Rust core auth token to {token_file}: {write_err}")
     os.environ["TG_RUST_CORE_AUTH_TOKEN"] = new_token
     return new_token
 
@@ -79,6 +83,8 @@ class RustBridge:
         self._token_mismatch: bool = False
         self._account_circuits: Dict[tuple, float] = {}
         self._account_failures: Dict[tuple, int] = {}
+        self._dc_circuits: Dict[tuple, float] = {}
+        self._dc_failures: Dict[tuple, int] = {}
         self._authed_dcs: set[tuple[str, int, int]] = set()
         self._dc_auth_tasks: Dict[tuple[str, int, int], asyncio.Task] = {}
         self._log_file = None
@@ -117,6 +123,43 @@ class RustBridge:
             "last_latency_ms": round(self.last_latency_ms, 1),
         }
 
+    def get_telemetry_snapshot(self) -> Dict[str, Any]:
+        """Returns a raw cumulative snapshot suitable for computing per-stream deltas via get_telemetry_delta()."""
+        snap = self.get_telemetry()
+        snap["total_latency_ms"] = self.total_latency_ms
+        return snap
+
+    def get_telemetry_delta(self, baseline: Dict[str, Any]) -> Dict[str, Any]:
+        """Computes per-stream telemetry counters relative to a snapshot captured at stream start."""
+        def _diff(key: str) -> int:
+            return max(0, int(getattr(self, key, 0)) - int(baseline.get(key, 0)))
+
+        d_req = _diff("chunks_requested")
+        d_comp = _diff("chunks_completed")
+        d_cancel = _diff("chunks_cancelled")
+        d_timeout = _diff("chunks_timed_out")
+        d_fail = _diff("chunks_failed")
+        d_bytes = _diff("bytes_delivered")
+        d_py_fb = _diff("python_fallback_chunks")
+        if "total_latency_ms" in baseline:
+            d_total_lat = max(0.0, self.total_latency_ms - float(baseline.get("total_latency_ms", 0.0)))
+            avg_lat = (d_total_lat / d_comp) if d_comp > 0 else 0.0
+        else:
+            avg_lat = (self.total_latency_ms / self.chunks_completed) if self.chunks_completed > 0 else 0.0
+        return {
+            "chunks_requested": d_req,
+            "chunks_completed": d_comp,
+            "chunks_served": d_comp,
+            "chunks_cancelled": d_cancel,
+            "chunks_timed_out": d_timeout,
+            "chunks_failed": d_fail,
+            "bytes_delivered": d_bytes,
+            "bytes_delivered_mb": round(d_bytes / (1024 * 1024), 2),
+            "python_fallback_chunks": d_py_fb,
+            "avg_latency_ms": round(avg_lat, 1),
+            "last_latency_ms": round(self.last_latency_ms, 1),
+        }
+
     def trip_circuit(self, cooldown_seconds: float = 30.0):
         self._circuit_broken_until = max(self._circuit_broken_until, time.monotonic() + cooldown_seconds)
 
@@ -126,14 +169,48 @@ class RustBridge:
         self._token_mismatch = False
         self._account_circuits.clear()
         self._account_failures.clear()
+        self._dc_circuits.clear()
+        self._dc_failures.clear()
+
+    def invalidate_dc_auth(self, dc_id: Optional[int] = None) -> None:
+        """Clears cached DC auth entries (for a single DC or all DCs) and cancels matching in-flight auth tasks."""
+        if dc_id is None:
+            self._authed_dcs.clear()
+            for task in list(self._dc_auth_tasks.values()):
+                if not task.done():
+                    task.cancel()
+            self._dc_auth_tasks.clear()
+        else:
+            target = int(dc_id)
+            self._authed_dcs = {k for k in self._authed_dcs if k[2] != target}
+            for k in list(self._dc_auth_tasks.keys()):
+                if k[2] == target:
+                    task = self._dc_auth_tasks.pop(k, None)
+                    if task and not task.done():
+                        task.cancel()
+
+    def on_network_reconnected(self) -> None:
+        """Clears stale circuit, DC auth, and cached health state after a carrier blip or reconnect."""
+        self.reset_circuit()
+        self.invalidate_dc_auth()
+        self._cached_healthy = False
+        self._last_health_time = 0.0
 
     def _account_key(self, tenant_id: Optional[str], account_idx: Optional[int]) -> tuple:
         t = str(tenant_id).strip() if tenant_id and str(tenant_id).strip() not in ("", "None") else "default"
         return (t, int(account_idx) if account_idx is not None else -1)
 
+    def _dc_circuit_key(self, tenant_id: Optional[str], account_idx: Optional[int], dc_id: int) -> tuple:
+        t, acc = self._account_key(tenant_id, account_idx)
+        return (t, acc, int(dc_id))
+
     def _trip_account_circuit(self, tenant_id: Optional[str], account_idx: Optional[int], cooldown_seconds: float):
         key = self._account_key(tenant_id, account_idx)
         self._account_circuits[key] = max(self._account_circuits.get(key, 0.0), time.monotonic() + cooldown_seconds)
+
+    def _trip_dc_circuit(self, tenant_id: Optional[str], account_idx: Optional[int], dc_id: int, cooldown_seconds: float):
+        key = self._dc_circuit_key(tenant_id, account_idx, dc_id)
+        self._dc_circuits[key] = max(self._dc_circuits.get(key, 0.0), time.monotonic() + cooldown_seconds)
 
     def _is_account_circuit_open(self, tenant_id: Optional[str], account_idx: Optional[int]) -> bool:
         now = time.monotonic()
@@ -144,6 +221,12 @@ class RustBridge:
             if now < self._account_circuits.get(key, 0.0):
                 return True
         return False
+
+    def _is_dc_circuit_open(self, tenant_id: Optional[str], account_idx: Optional[int], dc_id: int) -> bool:
+        if self._is_account_circuit_open(tenant_id, account_idx):
+            return True
+        key = self._dc_circuit_key(tenant_id, account_idx, dc_id)
+        return time.monotonic() < self._dc_circuits.get(key, 0.0)
 
     def _schedule_session_registration(self):
         if self._register_task and not self._register_task.done():
@@ -165,7 +248,6 @@ class RustBridge:
                 self._client_loop = current_loop
             if self._client_loop == current_loop:
                 return self._client
-            # Close stale client cleanly when event loop changed to avoid socket leaks
             old_client = self._client
             old_loop = getattr(self, "_client_loop", None)
             if old_loop and not old_loop.is_closed():
@@ -224,7 +306,6 @@ class RustBridge:
         if (now - getattr(self, "_last_health_time", 0.0)) < ttl:
             return getattr(self, "_cached_healthy", False)
         try:
-            # Use a dedicated lightweight client to avoid pool contention with streaming
             health_client = httpx.AsyncClient(
                 base_url=self.base_url,
                 headers={"Authorization": f"Bearer {_RUST_CORE_AUTH_TOKEN}"},
@@ -284,7 +365,6 @@ class RustBridge:
 
     async def start_daemon(self, binary_path: Optional[str] = None) -> bool:
         async with self._lock:
-            # Check if an instance is already bound to target port
             try:
                 probe = await self._get_client().get("/health", timeout=1.5)
                 if probe.status_code == 200:
@@ -294,6 +374,10 @@ class RustBridge:
                     return True
             except Exception:
                 pass
+
+            if self._process is not None and self._process.poll() is None:
+                logger.warning("tg-rust-core process %s is still running; refusing duplicate spawn", self._process.pid)
+                return False
 
             path = Path(binary_path) if binary_path else self.find_binary()
             if not path or not path.exists():
@@ -309,6 +393,12 @@ class RustBridge:
                 env["DATA_DIR"] = str(DATA_DIR)
                 log_path = DATA_DIR / "rust_core.log"
                 log_path.parent.mkdir(parents=True, exist_ok=True)
+                if log_path.exists() and log_path.stat().st_size > 10 * 1024 * 1024:
+                    rotated = DATA_DIR / "rust_core.log.1"
+                    try:
+                        os.replace(log_path, rotated)
+                    except OSError as rot_err:
+                        logger.warning(f"Failed to rotate rust_core.log: {rot_err}")
                 if self._log_file and not self._log_file.closed:
                     try:
                         self._log_file.close()
@@ -565,7 +655,6 @@ class RustBridge:
                 if ok2:
                     logger.info("Successfully registered secondary Telegram session with Rust core")
 
-            # Register Slot 3 (extra Turbo account) when authorized
             try:
                 from app.telegram_client import TelegramClientManager
                 from telethon.sessions import StringSession
@@ -580,7 +669,6 @@ class RustBridge:
             except Exception as e:
                 logger.debug(f"Could not extract StringSession from Turbo slot #3 client: {e}")
 
-            # Register connected v3 multi-tenant accounts when feature flag enabled
             if RUST_MULTI_TENANT_ENABLED and API_ID:
                 try:
                     from app.telegram.client_manager import multi_tenant_manager
@@ -628,7 +716,7 @@ class RustBridge:
         session_id: Optional[str] = None,
         generation: Optional[int] = None,
     ) -> Optional[bytes]:
-        if self._is_account_circuit_open(tenant_id, account_idx):
+        if self._is_dc_circuit_open(tenant_id, account_idx, dc_id):
             return None
 
         if isinstance(file_reference, (bytes, bytearray)):
@@ -657,6 +745,7 @@ class RustBridge:
         self.chunks_requested += 1
         t0 = time.time()
         acc_key = self._account_key(tenant_id, account_idx)
+        dc_key = self._dc_circuit_key(tenant_id, account_idx, dc_id)
         resp = None
         try:
             client = self._get_client()
@@ -665,6 +754,7 @@ class RustBridge:
             if resp.status_code == 200:
                 self._consecutive_failures = 0
                 self._account_failures[acc_key] = 0
+                self._dc_failures[dc_key] = 0
                 data = resp.content
                 duration_ms = (time.time() - t0) * 1000.0
                 self.chunks_completed += 1
@@ -707,14 +797,21 @@ class RustBridge:
             if "FILE_REFERENCE_EXPIRED" in err_text:
                 raise RuntimeError("FILE_REFERENCE_EXPIRED")
             now = time.monotonic()
+            if "SenderPoolRunner was dropped" in err_text or "dropped during retry" in err_text:
+                self.invalidate_dc_auth(dc_id=dc_id)
+                self._schedule_session_registration()
             if resp.status_code == 404 or "No registered" in err_text or "not registered" in err_text:
                 self._schedule_session_registration()
             elif resp.status_code in (500, 502, 503, 504):
-                self._consecutive_failures = getattr(self, "_consecutive_failures", 0) + 1
-                if self._consecutive_failures >= 3:
-                    if now >= getattr(self, "_circuit_broken_until", 0.0):
-                        self.trip_circuit(3.0)
-                        logger.warning(f"Rust bridge circuit tripped for 3s due to {self._consecutive_failures} consecutive errors ({resp.status_code})")
+                dc_fails = self._dc_failures.get(dc_key, 0) + 1
+                self._dc_failures[dc_key] = dc_fails
+                if dc_fails >= 3:
+                    if now >= self._dc_circuits.get(dc_key, 0.0):
+                        self._trip_dc_circuit(tenant_id, account_idx, dc_id, 3.0)
+                        logger.warning(
+                            f"Rust bridge DC circuit tripped for 3s (dc={dc_id}, account={account_idx}, tenant={acc_key[0]}) "
+                            f"due to {dc_fails} consecutive errors ({resp.status_code})"
+                        )
             logger.warning(f"Rust stream_chunk failed: {resp.status_code} {err_text}")
         except (RustFloodWaitError, RustStreamCancelledError):
             raise
@@ -724,9 +821,14 @@ class RustBridge:
         except (httpx.TimeoutException, asyncio.TimeoutError):
             self.chunks_timed_out += 1
             now = time.monotonic()
-            self._consecutive_failures = getattr(self, "_consecutive_failures", 0) + 1
-            if self._consecutive_failures >= 3 and now >= getattr(self, "_circuit_broken_until", 0.0):
-                self.trip_circuit(3.0)
+            dc_fails = self._dc_failures.get(dc_key, 0) + 1
+            self._dc_failures[dc_key] = dc_fails
+            if dc_fails >= 3 and now >= self._dc_circuits.get(dc_key, 0.0):
+                self._trip_dc_circuit(tenant_id, account_idx, dc_id, 3.0)
+                logger.warning(
+                    f"Rust bridge DC circuit tripped for 3s (dc={dc_id}, account={account_idx}, tenant={acc_key[0]}) "
+                    f"due to {dc_fails} consecutive timeouts"
+                )
             logger.warning("Rust stream_chunk timeout")
         except Exception as e:
             if resp is not None and resp.status_code == 409:
@@ -736,13 +838,21 @@ class RustBridge:
             if "FILE_REFERENCE_EXPIRED" in str(e):
                 raise
             now = time.monotonic()
-            self._consecutive_failures = getattr(self, "_consecutive_failures", 0) + 1
-            if self._consecutive_failures >= 3:
-                if now >= getattr(self, "_circuit_broken_until", 0.0):
+            if isinstance(e, httpx.ConnectError):
+                self._consecutive_failures = getattr(self, "_consecutive_failures", 0) + 1
+                if self._consecutive_failures >= 3 and now >= getattr(self, "_circuit_broken_until", 0.0):
                     self.trip_circuit(3.0)
                     logger.warning(f"Rust bridge circuit tripped for 3s due to {self._consecutive_failures} consecutive failures ({type(e).__name__})")
-                    if isinstance(e, httpx.ConnectError):
-                        self._schedule_session_registration()
+                    self._schedule_session_registration()
+            else:
+                dc_fails = self._dc_failures.get(dc_key, 0) + 1
+                self._dc_failures[dc_key] = dc_fails
+                if dc_fails >= 3 and now >= self._dc_circuits.get(dc_key, 0.0):
+                    self._trip_dc_circuit(tenant_id, account_idx, dc_id, 3.0)
+                    logger.warning(
+                        f"Rust bridge DC circuit tripped for 3s (dc={dc_id}, account={account_idx}, tenant={acc_key[0]}) "
+                        f"due to {dc_fails} consecutive failures ({type(e).__name__})"
+                    )
             logger.warning(f"Rust stream_chunk error: {type(e).__name__} ({e or 'timeout'})")
         return None
 
@@ -766,7 +876,7 @@ class RustBridge:
         key = (t_key, acc, int(dc_id))
         if key in self._authed_dcs:
             return True
-        if self._is_account_circuit_open(tenant_id, account_idx):
+        if self._is_dc_circuit_open(tenant_id, account_idx, dc_id):
             return False
 
         task = self._dc_auth_tasks.get(key)
@@ -918,10 +1028,16 @@ class RustBridge:
             logger.debug(f"upload_part error: {e}")
             return False
 
-    async def report_flood(self, account_idx: int, seconds: int, tenant_id: Optional[str] = None) -> bool:
+    async def report_flood(self, account_idx: int, seconds: Union[int, float], tenant_id: Optional[str] = None) -> bool:
         try:
+            secs_f = float(seconds)
+            if not math.isfinite(secs_f):
+                logger.warning(f"Rust report_flood rejected non-finite seconds={seconds!r} for account {account_idx}")
+                return False
+            safe_account_idx = int(account_idx)
+            safe_seconds = max(0, int(math.ceil(secs_f)))
             client = self._get_client()
-            payload: Dict[str, Any] = {"account_idx": account_idx, "seconds": seconds}
+            payload: Dict[str, Any] = {"account_idx": safe_account_idx, "seconds": safe_seconds}
             if tenant_id and str(tenant_id).strip() not in ("", "default", "None"):
                 payload["tenant_id"] = str(tenant_id).strip()
             resp = await client.post(
@@ -929,8 +1045,11 @@ class RustBridge:
                 json=payload,
                 timeout=3.0
             )
+            if resp.status_code != 200:
+                logger.warning(f"Rust report_flood failed: {resp.status_code} {resp.text}")
             return resp.status_code == 200
-        except Exception:
+        except Exception as e:
+            logger.warning(f"Rust report_flood error: {type(e).__name__}: {e}")
             return False
 
 rust_bridge = RustBridge()

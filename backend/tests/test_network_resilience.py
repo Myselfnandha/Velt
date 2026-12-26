@@ -22,7 +22,6 @@ async def test_client_manager_preserves_auth_on_network_failure():
     mock_client.connect = AsyncMock(side_effect=OSError("Network is unreachable"))
     TelegramClientManager._client = mock_client
 
-    # Calling get_client should NOT wipe _is_ready
     client = await TelegramClientManager.get_client()
     assert TelegramClientManager._is_ready is True
     assert await TelegramClientManager.is_authorized() is True
@@ -60,12 +59,10 @@ async def test_sender_pool_independent_foreign_leases():
     b_sender.is_connected.return_value = True
     mock_client._borrowed_senders = {4: [1, b_sender]}
 
-    # First lease gets b_sender
     lease1 = await pool.acquire(mock_client, dc_id=4)
     assert lease1 == b_sender
     assert b_sender in pool._active_senders[4]
 
-    # Second concurrent lease must NOT reuse b_sender while it is active; should create a new sender
     mock_created = MagicMock()
     mock_created.is_connected.return_value = True
     mock_created.dc_id = 4

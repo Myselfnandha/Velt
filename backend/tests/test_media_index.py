@@ -78,6 +78,7 @@ async def isolated_db(tmp_path, monkeypatch):
     await db_session.close_db()
 
 
+# an interrupted backfill should pick up at the oldest seen msg id instead of restarting
 @pytest.mark.asyncio
 async def test_backfill_interrupted_resumes_from_oldest_msg_id(isolated_db, tmp_path):
     """(a) Backfill interrupted mid-chat resets scanning->idle and resumes from oldest_msg_id."""
@@ -99,7 +100,6 @@ async def test_backfill_interrupted_resumes_from_oldest_msg_id(isolated_db, tmp_
                 raise RuntimeError("Simulated mid-chat crash")
             offset_id = kwargs.get("offset_id", 0) or 10**9
             limit = kwargs.get("limit", 2)
-            # Newest -> oldest (no reverse)
             matching = [m for m in sorted(msgs, key=lambda x: x.id, reverse=True) if m.id < offset_id][:limit]
             for m in matching:
                 yield m
@@ -111,32 +111,28 @@ async def test_backfill_interrupted_resumes_from_oldest_msg_id(isolated_db, tmp_
     with pytest.raises(RuntimeError, match="Simulated mid-chat crash"):
         await indexer.scan_chat(client, SimpleNamespace(id=-1001, title="Movies"), chat_id="-1001", chat_title="Movies", batch_size=2)
 
-    # Verify crash left cursor in 'scanning' -> 'error' or simulate crash leaving 'scanning'
     sm = db_session.get_sessionmaker()
     async with sm() as s:
         cur = (await s.execute(select(MediaIndexCursor).where(MediaIndexCursor.chat_id == "-1001"))).scalar_one()
-        assert cur.oldest_msg_id == 5  # First batch of 2 fetched IDs 6 and 5
+        assert cur.oldest_msg_id == 5
         assert cur.backfill_done is False
-        cur.status = "scanning"  # Simulate hard process kill mid-scan
+        cur.status = "scanning"
         await s.commit()
 
     recovered = await indexer.recover_crashed_scans()
     assert recovered == 1
 
-    # Verify exponential retry backoff was scheduled, then simulate backoff expiry for immediate resume
     async with sm() as s:
         cur = (await s.execute(select(MediaIndexCursor).where(MediaIndexCursor.chat_id == "-1001"))).scalar_one()
         assert cur.flood_wait_until is not None and cur.flood_wait_until > time.time()
         cur.flood_wait_until = None
         await s.commit()
 
-    # Resume with healthy client: Pass 2 must start at offset_id=5 without reverse=True
     client.fail_on_page = 999
     client.calls.clear()
     res = await indexer.scan_chat(client, SimpleNamespace(id=-1001, title="Movies"), chat_id="-1001", chat_title="Movies", batch_size=2)
     assert res["status"] == "complete"
 
-    # First backward call must use offset_id=5 and reverse=False
     backward_video_calls = [c for c in client.calls if c[0] == "InputMessagesFilterVideo" and not c[2]]
     assert backward_video_calls[0][1] == 5
 
@@ -210,19 +206,16 @@ async def test_thumbnails_on_demand_and_disk_cached(isolated_db, tmp_path):
 
     client = ThumbClient()
     await indexer.scan_chat(client, SimpleNamespace(id=42, title="C42"), chat_id="42", batch_size=10)
-    assert client.download_calls == 0  # Zero thumb fetches during scan
+    assert client.download_calls == 0
 
-    # First on-demand request fetches from Telegram and caches to disk
     data1 = await indexer.get_thumbnail("42", 101, client=client)
     assert data1 == b"\xff\xd8\xff\xe0FAKEJPEG"
     assert client.download_calls == 1
 
-    # Second request hits disk cache without calling download_media
     data2 = await indexer.get_thumbnail("42", 101, client=client)
     assert data2 == b"\xff\xd8\xff\xe0FAKEJPEG"
     assert client.download_calls == 1
 
-    # Missing thumb writes negative-cache marker so it is not re-requested
     missing1 = await indexer.get_thumbnail("42", 999, client=client)
     assert missing1 is None
     assert client.download_calls == 2
@@ -232,6 +225,7 @@ async def test_thumbnails_on_demand_and_disk_cached(isolated_db, tmp_path):
     await indexer.stop()
 
 
+# large series past 500 eps must coalesce properly without truncating the index
 @pytest.mark.asyncio
 async def test_coalesce_collapse_and_series_over_500(isolated_db, tmp_path):
     """(d) COALESCE(document_id, 'row:' || id) collapse + category=series > 500 items + shows endpoints."""
@@ -239,7 +233,6 @@ async def test_coalesce_collapse_and_series_over_500(isolated_db, tmp_path):
     now = time.time()
     rows = []
 
-    # 2 rows with SAME document_id across 2 chats -> should collapse to 1 item with source_count=2
     rows.append({
         "user_id": "default", "chat_id": "10", "chat_title": "Alpha", "message_id": 1,
         "document_id": "doc_shared_1", "filename": "Inception.2010.1080p.mkv", "title": "Inception",
@@ -256,7 +249,6 @@ async def test_coalesce_collapse_and_series_over_500(isolated_db, tmp_path):
         "season": None, "episode": None, "year": 2010, "date": 1700000090, "has_thumb": True,
         "is_mkv": True, "parser_version": 1, "created_at": now, "updated_at": now,
     })
-    # 2 rows with NULL document_id -> must NOT collapse with each other (row:<id>)
     rows.append({
         "user_id": "default", "chat_id": "10", "chat_title": "Alpha", "message_id": 3,
         "document_id": None, "filename": "NoDocA.mp4", "title": "NoDocA",
@@ -274,7 +266,6 @@ async def test_coalesce_collapse_and_series_over_500(isolated_db, tmp_path):
         "is_mkv": False, "parser_version": 1, "created_at": now, "updated_at": now,
     })
 
-    # 520 series episodes -> category=series must NOT be capped at 500
     for ep in range(1, 521):
         rows.append({
             "user_id": "default", "chat_id": "30", "chat_title": "AnimeHub", "message_id": 100 + ep,
@@ -294,7 +285,6 @@ async def test_coalesce_collapse_and_series_over_500(isolated_db, tmp_path):
         assert movies_resp.status_code == 200
         movies_data = movies_resp.json()
         assert movies_data["api_version"] == "1.0"
-        # 2 collapsed shared + 2 distinct null-doc = 3 items
         assert movies_data["total"] == 3
         inception = next(i for i in movies_data["items"] if i["title"] == "Inception")
         assert inception["source_count"] == 2
@@ -391,14 +381,11 @@ async def test_pause_and_auto_resume_preserves_cursor_progress(isolated_db, tmp_
     assert pause_res["paused"] is True
     assert indexer.is_paused("default") is True
 
-    # While paused, trigger_scan (non-force) must not start a competing scan
     assert indexer.trigger_scan(client, user_id="default", force=False) == {"started": False, "reason": "paused"}
 
-    # Give event loop time to ensure second batch does not run while paused
     await asyncio.sleep(0.1)
     assert not second_batch_started.is_set()
 
-    # Resume and verify scan completes from preserved cursor
     resume_res = await indexer.resume_sync(user_id="default", client=client, account_key="default")
     assert resume_res["paused"] is False
     assert indexer.is_paused("default") is False
@@ -420,7 +407,6 @@ async def test_library_sync_pause_resume_endpoints_and_status(isolated_db, monke
     """Idempotent POST /api/library/sync/pause & resume update status endpoints accurately."""
     from app.services.media_indexer import media_indexer
 
-    # Ensure clean state for default user
     await media_indexer.resume_sync(user_id="default")
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
@@ -432,7 +418,6 @@ async def test_library_sync_pause_resume_endpoints_and_status(isolated_db, monke
         assert sync0.status_code == 200
         assert sync0.json()["paused"] is False
 
-        # Pause (idempotent)
         p1 = await ac.post("/api/library/sync/pause")
         p2 = await ac.post("/api/library/sync/pause")
         assert p1.status_code == 200 and p1.json()["paused"] is True
@@ -443,7 +428,6 @@ async def test_library_sync_pause_resume_endpoints_and_status(isolated_db, monke
         sync1 = await ac.get("/api/sync/status")
         assert sync1.status_code == 200 and sync1.json()["paused"] is True
 
-        # Resume (idempotent)
         r1 = await ac.post("/api/library/sync/resume")
         r2 = await ac.post("/api/library/sync/resume")
         assert r1.status_code == 200 and r1.json()["paused"] is False

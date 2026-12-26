@@ -6,6 +6,7 @@ import time
 import asyncio
 import logging
 import os
+import struct
 from typing import Optional, Dict, Any, Set, Tuple, Union
 from pathlib import Path
 from telethon import TelegramClient
@@ -27,7 +28,6 @@ from app.config import (
     _sqlite_session_has_auth_key,
 )
 
-# Compatibility attributes monkeypatched by legacy session tests
 SESSION_STRING = _app_config.SESSION_STRING
 SESSION_STRING_2 = _app_config.SESSION_STRING_2
 from app.services.app_settings_store import (
@@ -134,11 +134,6 @@ SESSION_REVOKED_ERRORS = (
     getattr(errors, "UserDeactivatedBanError", Exception),
 )
 
-# Errors that indicate a *permanent* session revocation where wiping the
-# stored session string is the correct recovery action. Transient errors
-# (SessionRevokedError / SessionExpiredError) are retried without resetting,
-# because they can occur during network switches, DC re-routing, or clock
-# skew and wiping a valid session on those would be destructive.
 PERMANENT_REVOCATION_ERRORS = (
     getattr(errors, "AuthKeyDuplicatedError", Exception),
     getattr(errors, "AuthKeyUnregisteredError", Exception),
@@ -149,6 +144,12 @@ PERMANENT_REVOCATION_ERRORS = (
 def _is_permanent_revocation(err: Exception) -> bool:
     """Returns True only when the error warrants wiping the stored session string."""
     return isinstance(err, PERMANENT_REVOCATION_ERRORS)
+
+
+def _format_exc(err: BaseException) -> str:
+    """Format an exception with its type name even when str(err) is empty (e.g. TimeoutError)."""
+    msg = str(err).strip()
+    return f"{type(err).__name__}: {msg}" if msg else type(err).__name__
 
 def generate_qr_data_url(url: str) -> str:
     """Generates a high-contrast base64 Data URL PNG for a QR code."""
@@ -166,10 +167,8 @@ def generate_qr_data_url(url: str) -> str:
     b64 = base64.b64encode(buf.getvalue()).decode("ascii")
     return f"data:image/png;base64,{b64}"
 
-# 1. Optimize Telethon MTProto chunk sizing to 1MB (Telegram API supported limit)
 td.MAX_CHUNK_SIZE = 1024 * 1024
 
-# 2. Patch _DirectDownloadIter to support custom MTProtoSender injection
 _orig_direct_init = td._DirectDownloadIter._init
 
 async def _custom_direct_init(self, *args, **kwargs):
@@ -180,14 +179,34 @@ async def _custom_direct_init(self, *args, **kwargs):
 
 td._DirectDownloadIter._init = _custom_direct_init
 
-# Patch Connection._recv_loop to handle GeneratorExit under Python 3.12-3.14
 from telethon.network.connection.connection import Connection
 from telethon.errors import InvalidChecksumError, InvalidBufferError
+
+_TRANSPORT_429_BACKOFF_SECONDS = 1.0
+
+
+def _extract_invalid_buffer_code(err: InvalidBufferError) -> Optional[int]:
+    """Return the HTTP-equivalent code for InvalidBufferError, including 8-byte -429 frames."""
+    code = getattr(err, "code", None)
+    if code is not None:
+        return code
+    payload = getattr(err, "payload", None)
+    # telegram sometimes sends a raw 8-byte -429 payload without setting err.code
+    if isinstance(payload, (bytes, bytearray)) and len(payload) >= 4:
+        try:
+            raw_code = struct.unpack("<i", payload[:4])[0]
+            if raw_code == -429:
+                return 429
+        except struct.error:
+            pass
+    return None
+
 
 async def _safe_conn_recv_loop(self):
     """
     Patched _recv_loop that cleanly catches GeneratorExit under Python 3.12-3.14
-    preventing 'RuntimeError: coroutine ignored GeneratorExit' and unclosed tasks on cancellation/GC.
+    preventing 'RuntimeError: coroutine ignored GeneratorExit' and unclosed tasks on cancellation/GC,
+    and disconnects cleanly (with backoff on HTTP 429 / -429) on InvalidBufferError.
     """
     try:
         while self._connected:
@@ -203,8 +222,28 @@ async def _safe_conn_recv_loop(self):
                 self._log.warning('Server response had invalid checksum: %s', e)
                 await self._recv_queue.put((None, e))
             except InvalidBufferError as e:
+                code = _extract_invalid_buffer_code(e)
+                if code == 429:
+                    if getattr(e, "code", None) is None:
+                        e.code = 429
+                    backoff = _TRANSPORT_429_BACKOFF_SECONDS
+                    self._log.warning(
+                        'Server response had rate-limit buffer (HTTP 429): %s; disconnecting and backing off %.2fs',
+                        e,
+                        backoff,
+                    )
+                    await self._recv_queue.put((None, e))
+                    await self.disconnect()
+                    if backoff > 0:
+                        try:
+                            await asyncio.sleep(backoff)
+                        except asyncio.CancelledError:
+                            break
+                    break
                 self._log.warning('Server response had invalid buffer: %s', e)
                 await self._recv_queue.put((None, e))
+                await self.disconnect()
+                break
             except Exception as e:
                 self._log.exception('Unexpected exception in the receive loop')
                 await self._recv_queue.put((None, e))
@@ -212,8 +251,6 @@ async def _safe_conn_recv_loop(self):
             else:
                 await self._recv_queue.put((data, None))
     except GeneratorExit:
-        # Awaiting inside GeneratorExit violates Python generator protocol and triggers RuntimeError.
-        # Synchronously flag disconnected and close the writer.
         self._connected = False
         if self._writer:
             try:
@@ -230,7 +267,6 @@ async def _safe_conn_recv_loop(self):
 
 Connection._recv_loop = _safe_conn_recv_loop
 
-# 5. Patch MTProtoSender._handle_gzip_packed to safely ignore newer Layer TypeNotFoundError
 _orig_handle_gzip_packed = MTProtoSender._handle_gzip_packed
 
 async def _safe_handle_gzip_packed(self, message):
@@ -278,8 +314,6 @@ async def _safe_conn_disconnect(self):
 
 Connection.disconnect = _safe_conn_disconnect
 
-# 5. Retain strong references to Telethon background tasks until completion
-# to eliminate Python 3.12-3.14 'Task was destroyed but it is pending!' on sender GC.
 _ACTIVE_TELETHON_TASKS: set = set()
 
 _orig_conn_connect = Connection.connect
@@ -297,7 +331,16 @@ Connection.connect = _safe_conn_connect
 _orig_sender_connect = MTProtoSender.connect
 
 async def _safe_sender_connect(self, *args, **kwargs):
+    connection = args[0] if args else kwargs.get("connection")
+    if connection is None:
+        self._log.warning("Skipping MTProtoSender.connect because connection is None")
+        return False
     ret = await _orig_sender_connect(self, *args, **kwargs)
+    if getattr(self, "_connection", None) is None:
+        self._log.warning(
+            "MTProtoSender.connect completed with self._connection=None; skipping task registration"
+        )
+        return False
     for attr in ("_send_loop_handle", "_recv_loop_handle"):
         task = getattr(self, attr, None)
         if task and isinstance(task, asyncio.Task):
@@ -306,7 +349,6 @@ async def _safe_sender_connect(self, *args, **kwargs):
     return ret
 
 MTProtoSender.connect = _safe_sender_connect
-
 
 
 def _patched_iter_download(
@@ -355,7 +397,7 @@ class SessionExpiredAuthError(RuntimeError):
     pass
 
 
-MAX_TURBO_ACCOUNTS = 3  # Slot 1 (primary) + Slot 2 (secondary/turbo #2) + Extra Turbo slot 3 (3 total max)
+MAX_TURBO_ACCOUNTS = 3
 
 
 class TelegramClientManager:
@@ -855,22 +897,20 @@ class TelegramClientManager:
 
                     logger.info("Initializing Telethon user client with persistent SQLite session...")
                     cls._acquire_session_flock()
-                    # Seed SQLite session file if an authorized StringSession is in memory/env and disk file lacks key
                     live_primary_str = (_app_config.SESSION_STRING or os.getenv("TG_SESSION_STRING", "")).strip()
                     if live_primary_str and not _sqlite_session_has_auth_key(SESSION_FILE_PATH):
                         save_session_string_to_sqlite(live_primary_str, SESSION_FILE_PATH)
-                    # Always use persistent SQLite session file in SESSION_DIR (protected 0700/0600 POSIX permissions)
                     session_target = open_resilient_sqlite_session(SESSION_FILE_PATH)
                     cls._client = TelegramClient(
                         session_target,
                         API_ID,
                         API_HASH,
                         loop=running_loop,
-                        flood_sleep_threshold=0,  # Never sleep silently inside Telethon; raise FloodWaitError so RateGovernor coordinates all streams cleanly without stalls
-                        connection_retries=None,  # Infinite retries so network drops never permanently kill client
+                        flood_sleep_threshold=0,
+                        connection_retries=None,
                         retry_delay=3,
                         auto_reconnect=True,
-                        timeout=15,  # 15s: must be below VLC's HTTP timeout (~10-15s) to fail fast
+                        timeout=15,
                         receive_updates=True,
                         catch_up=True,
                     )
@@ -907,12 +947,12 @@ class TelegramClientManager:
                         try:
                             await cls._bounded_connect(cls._client, "primary-fallback", timeout=15.0)
                         except (asyncio.TimeoutError, Exception) as fb_err:
-                            logger.warning(f"Primary fallback connect notice: {fb_err}")
+                            logger.warning(f"Primary fallback connect notice: {_format_exc(fb_err)}")
                             await cls._close_client_safely(cls._client)
                             cls._client = None
                             return None
                     except (asyncio.TimeoutError, Exception) as conn_err:
-                        logger.warning(f"MTProto connect error (network may be switching): {conn_err}")
+                        logger.warning(f"MTProto connect error (network may be switching): {_format_exc(conn_err)}")
                         cls._record_db_lock_or_reset(conn_err)
                         await cls._close_client_safely(cls._client)
                         cls._client = None
@@ -945,7 +985,7 @@ class TelegramClientManager:
                         try:
                             await cls._bounded_connect(cls._client, "primary-reset", timeout=15.0)
                         except (asyncio.TimeoutError, Exception) as reset_err:
-                            logger.warning(f"Primary reset connect notice: {reset_err}")
+                            logger.warning(f"Primary reset connect notice: {_format_exc(reset_err)}")
                             await cls._close_client_safely(cls._client)
                             cls._client = None
                             return None
@@ -1023,17 +1063,41 @@ class TelegramClientManager:
                 cls._is_ready = False
 
         deadline = time.time() + timeout
+
+        async def _check_client_auth_state(client: Any) -> str:
+            if not client or not client.is_connected():
+                return "retry"
+            remaining = deadline - time.time()
+            auth_timeout = max(0.5, min(5.0, remaining))
+            try:
+                is_auth = bool(await asyncio.wait_for(client.is_user_authorized(), timeout=auth_timeout))
+            except asyncio.TimeoutError as auth_timeout_err:
+                logger.debug(f"reconnect_primary auth check timed out: {_format_exc(auth_timeout_err)}")
+                return "retry"
+            except SESSION_REVOKED_ERRORS as auth_rev_err:
+                logger.warning(f"reconnect_primary auth check detected revoked key ({_format_exc(auth_rev_err)}).")
+                cls._is_ready = False
+                return "unauthorized"
+            except Exception as auth_err:
+                logger.debug(f"reconnect_primary auth check notice: {_format_exc(auth_err)}")
+                return "retry"
+            cls._is_ready = is_auth
+            return "ok" if is_auth else "unauthorized"
+
         delay = 0.5
         while time.time() < deadline:
             try:
                 client = await cls.get_client()
-                if client and client.is_connected():
+                state = await _check_client_auth_state(client)
+                if state == "ok":
                     return True
+                if state == "unauthorized":
+                    return False
             except Exception as e:
-                logger.debug(f"reconnect_primary retry notice: {e}")
+                logger.debug(f"reconnect_primary retry notice: {_format_exc(e)}")
             await asyncio.sleep(min(delay, max(0.1, deadline - time.time())))
             delay = min(2.0, delay * 1.5)
-        return bool(cls._client and cls._client.is_connected())
+        return (await _check_client_auth_state(cls._client)) == "ok"
 
     @classmethod
     async def ensure_connected(cls, timeout: float = 15.0) -> bool:
@@ -1456,10 +1520,8 @@ class TelegramClientManager:
                     cls._is_secondary_ready = False
                     cls._cached_secondary_me = None
                 if cls._secondary_client is None:
-                    # Seed SQLite session file if sec_session exists and file lacks key
                     if sec_session and not _sqlite_session_has_auth_key(SESSION_FILE_PATH_2):
                         save_session_string_to_sqlite(sec_session, SESSION_FILE_PATH_2)
-                    # Always use persistent SQLite session file for secondary account
                     session_target = open_resilient_sqlite_session(SESSION_FILE_PATH_2)
                     cls._secondary_client = TelegramClient(
                         session_target,
@@ -1495,7 +1557,7 @@ class TelegramClientManager:
                             cls._is_secondary_ready = False
                             return None
                     except (asyncio.TimeoutError, Exception) as conn_err:
-                        logger.warning(f"Secondary MTProto connect error: {conn_err}")
+                        logger.warning(f"Secondary MTProto connect error: {_format_exc(conn_err)}")
                         cls._secondary_connect_backoff_until = time.monotonic() + 30.0
                         await cls._close_client_safely(cls._secondary_client)
                         cls._secondary_client = None
@@ -1767,7 +1829,6 @@ class TelegramClientManager:
             except Exception:
                 pass
 
-        # Also inspect active in-memory extra clients that may have been registered in tests
         seen_slots = {int(a["slot"]) for a in accounts}
         for slot, info in list(cls._cached_extra_me.items()):
             if exclude_slot == slot or slot in seen_slots:
@@ -1916,7 +1977,6 @@ class TelegramClientManager:
             except Exception as ee:
                 logger.debug(f"Extra Turbo client slot #{slot} check notice: {ee}")
 
-        # Include in-memory test-injected extra clients if present
         for slot in sorted(cls._extra_clients.keys()):
             ec = cls._extra_clients[slot]
             if ec and getattr(ec, "is_connected", lambda: True)() and ec not in clients:
@@ -2294,9 +2354,6 @@ class TelegramClientManager:
             cls.sync_tier_limits()
             return {"status": "logged_out"}
 
-    # ------------------------------------------------------------------
-    # Multi-Account Turbo Add-Another-Account Workflow (Slots 1..3; max 3 total)
-    # ------------------------------------------------------------------
     @classmethod
     async def start_add_turbo_qr_login(cls) -> dict:
         """Start QR login for the next available account slot (Slot 1 if unassigned, then 2..3)."""
@@ -2524,7 +2581,6 @@ class TelegramClientManager:
             await cls._close_client_safely(client)
             raise ValueError("The provided session string is invalid or expired.")
         try:
-            # Verify account uniqueness BEFORE checking max slot count so duplicates return 409 Conflict cleanly
             profile = await cls._ensure_distinct_account(client, target_slot=None)
             slot = await cls.get_next_turbo_slot()
         except Exception:
@@ -2865,7 +2921,6 @@ class MTProtoSenderPool:
                     pass
                 raise
         else:
-            # Foreign DC: fast-fail if ExportAuthorization recently hit FloodWait for this client/DC
             exp_key = (id(client), dc_id)
             now_mono = time.monotonic()
             exp_until = self._export_auth_cooldowns.get(exp_key, 0.0)
@@ -2874,8 +2929,6 @@ class MTProtoSenderPool:
                 from telethon import errors as _tg_errors
                 raise _tg_errors.FloodWaitError(request=None, capture=rem_secs)
 
-            # Create an independent authenticated MTProtoSender via ExportAuthorization
-            # Serialized via _create_lock to prevent race conditions on client._init_request.query and simultaneous ExportAuth requests
             async with self._create_lock:
                 now_mono = time.monotonic()
                 exp_until = self._export_auth_cooldowns.get(exp_key, 0.0)
@@ -2970,7 +3023,6 @@ class MTProtoSenderPool:
                 while idle_list:
                     candidate = idle_list.pop()
                     last_used = self._last_active.get(candidate, 0)
-                    # If sender was idle for > 45s without activity, verify with fast ping before handing to seek
                     if (time.time() - last_used) > 45.0:
                         try:
                             await asyncio.wait_for(
@@ -2997,7 +3049,6 @@ class MTProtoSenderPool:
                         pass
                     self._last_active.pop(candidate, None)
 
-            # If Telethon has a disconnected borrowed sender for this DC, purge it to avoid zombie socket
             if hasattr(client, "_borrowed_senders") and isinstance(client._borrowed_senders, dict):
                 borrowed_entry = client._borrowed_senders.get(dc_id)
                 if borrowed_entry and len(borrowed_entry) > 1:
@@ -3009,7 +3060,6 @@ class MTProtoSenderPool:
                 if self._is_dc_circuit_open(client, dc_id):
                     raise RuntimeError(f"DC {dc_id} circuit breaker open; skipping Telethon sender creation")
                 current_dc = getattr(getattr(client, "session", None), "dc_id", None)
-                # Foreign DC fast-path: Check Telethon's borrowed exported sender first ONLY if not already actively leased
                 if current_dc and current_dc != dc_id:
                     borrowed_entry = getattr(client, "_borrowed_senders", {}).get(dc_id)
                     if borrowed_entry and len(borrowed_entry) > 1:
@@ -3022,15 +3072,28 @@ class MTProtoSenderPool:
                             self._record_dc_success(client, dc_id)
                             logger.debug(f"MTProtoPool: Fast-reused Telethon exported sender for DC {dc_id} (0ms TTFB)")
                     if sender is None and len(self._active_senders.get(key, set())) == 0:
-                        try:
-                            sender = await asyncio.wait_for(client._borrow_exported_sender(dc_id), timeout=8.0)
-                            self._last_active[sender] = time.time()
-                            self._record_dc_success(client, dc_id)
-                            logger.info(f"MTProtoPool: Borrowed exported MTProto sender for DC {dc_id}")
-                        except Exception as fe:
-                            logger.debug(f"Borrow fallback: {fe}")
-                            if hasattr(client, "_borrowed_senders") and isinstance(client._borrowed_senders, dict):
-                                client._borrowed_senders.pop(dc_id, None)
+                        exp_key = (id(client), dc_id)
+                        exp_until = self._export_auth_cooldowns.get(exp_key, 0.0)
+                        in_flight_borrows = getattr(self, "_in_flight_borrows", None)
+                        if in_flight_borrows is None:
+                            in_flight_borrows = set()
+                            self._in_flight_borrows = in_flight_borrows
+                        if time.monotonic() >= exp_until and key not in in_flight_borrows:
+                            in_flight_borrows.add(key)
+                            try:
+                                sender = await asyncio.wait_for(client._borrow_exported_sender(dc_id), timeout=8.0)
+                                self._last_active[sender] = time.time()
+                                self._record_dc_success(client, dc_id)
+                                logger.info(f"MTProtoPool: Borrowed exported MTProto sender for DC {dc_id}")
+                            except Exception as fe:
+                                if isinstance(fe, errors.FloodWaitError):
+                                    wait_s = max(1, int(getattr(fe, "seconds", 5) or 5))
+                                    self._export_auth_cooldowns[exp_key] = time.monotonic() + wait_s + 1.0
+                                logger.debug(f"Borrow fallback: {fe}")
+                                if hasattr(client, "_borrowed_senders") and isinstance(client._borrowed_senders, dict):
+                                    client._borrowed_senders.pop(dc_id, None)
+                            finally:
+                                in_flight_borrows.discard(key)
 
             if sender is None:
                 try:
@@ -3046,22 +3109,31 @@ class MTProtoSenderPool:
                         if sender is None:
                             self._record_dc_failure(client, dc_id)
                     else:
-                        try:
-                            if hasattr(client, "is_connected") and not client.is_connected():
-                                try:
-                                    await asyncio.wait_for(client.connect(), timeout=8.0)
-                                except Exception:
-                                    pass
-                            sender = await asyncio.wait_for(client._borrow_exported_sender(dc_id), timeout=10.0)
-                            self._last_active[sender] = time.time()
-                            self._record_dc_success(client, dc_id)
-                            logger.info(f"MTProtoPool: Borrowed exported MTProto sender for DC {dc_id}")
-                        except Exception as fe:
+                        exp_key = (id(client), dc_id)
+                        exp_until = self._export_auth_cooldowns.get(exp_key, 0.0)
+                        if time.monotonic() >= exp_until:
+                            try:
+                                if hasattr(client, "is_connected") and not client.is_connected():
+                                    try:
+                                        await asyncio.wait_for(client.connect(), timeout=8.0)
+                                    except Exception:
+                                        pass
+                                sender = await asyncio.wait_for(client._borrow_exported_sender(dc_id), timeout=10.0)
+                                self._last_active[sender] = time.time()
+                                self._record_dc_success(client, dc_id)
+                                logger.info(f"MTProtoPool: Borrowed exported MTProto sender for DC {dc_id}")
+                            except Exception as fe:
+                                if isinstance(fe, errors.FloodWaitError):
+                                    wait_s = max(1, int(getattr(fe, "seconds", 5) or 5))
+                                    self._export_auth_cooldowns[exp_key] = time.monotonic() + wait_s + 1.0
+                                self._record_dc_failure(client, dc_id)
+                                err_f = f"{type(fe).__name__}: {fe}" if str(fe) else type(fe).__name__
+                                logger.warning(f"Fallback borrow sender for DC {dc_id} failed: {err_f}")
+                                if hasattr(client, "_borrowed_senders") and isinstance(client._borrowed_senders, dict):
+                                    client._borrowed_senders.pop(dc_id, None)
+                                sender = None
+                        else:
                             self._record_dc_failure(client, dc_id)
-                            err_f = f"{type(fe).__name__}: {fe}" if str(fe) else type(fe).__name__
-                            logger.warning(f"Fallback borrow sender for DC {dc_id} failed: {err_f}")
-                            if hasattr(client, "_borrowed_senders") and isinstance(client._borrowed_senders, dict):
-                                client._borrowed_senders.pop(dc_id, None)
                             sender = None
 
             if sender is None:
@@ -3084,7 +3156,6 @@ class MTProtoSenderPool:
                 except ValueError:
                     pass
             if sender is not None and sender != getattr(client, "_sender", None):
-                # SFASE v1.1: Ensure freshly created or borrowed sender is safely disconnected if acquire is cancelled
                 try:
                     from app.task_utils import spawn_background_task
                     spawn_background_task(sender.disconnect(), name=f"sender_disconnect_dc_{dc_id}", task_logger=logger)
@@ -3169,12 +3240,9 @@ class MTProtoSenderPool:
             healthy = False
             raise
         except errors.FloodWaitError:
-            # FloodWait is server-enforced rate-limit, not a socket error; keep socket healthy
             healthy = True
             raise
         except asyncio.CancelledError:
-            # Task cancelled while in borrow: socket may contain unread RPC bytes from server.
-            # Quarantine and close this dirty sender so leftover bytes never corrupt subsequent seek requests!
             healthy = False
             raise
         except BaseException:

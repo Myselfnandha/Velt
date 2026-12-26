@@ -1,23 +1,8 @@
 #!/usr/bin/env bash
-# ==============================================================================
-# TPot.G — Headless Background Launcher with Desktop Notifications
-#
-# Launches the application manually in the background without opening any GUI or
-# browser window, displaying a lightweight native desktop notification.
-#
-# Supported Commands:
-#   ./launch_headless.sh          (starts headless server and notifies)
-#   ./launch_headless.sh start    (starts headless server and notifies)
-#   ./launch_headless.sh stop     (stops running server and notifies)
-#   ./launch_headless.sh restart  (restarts headless server and notifies)
-#   ./launch_headless.sh toggle   (toggles running state and notifies)
-#   ./launch_headless.sh status   (checks health and displays notification)
-#   ./launch_headless.sh open     (opens Web UI dashboard in default browser)
-# ==============================================================================
 
 set -eo pipefail
 
-# Resolve canonical path across symlinks
+# follow symlinks so running from ~/.local/bin still finds the real repo root
 SOURCE="${BASH_SOURCE[0]}"
 while [ -h "$SOURCE" ]; do
     DIR="$(cd -P "$(dirname "$SOURCE")" >/dev/null 2>&1 && pwd)"
@@ -61,22 +46,17 @@ if [ "$PROBE_HOST" = "0.0.0.0" ] || [ "$PROBE_HOST" = "::" ]; then
 fi
 HEALTH_URL="http://${PROBE_HOST}:${PORT}/api/system/health"
 
-# Fall back to alternative icon if primary is absent
 if [ ! -f "$ICON_PATH" ]; then
     ICON_PATH="$APP_DIR/assets/tray_icon.png"
 fi
 
-# ------------------------------------------------------------------------------
-# Notification Dispatcher
-# Sanitizes LD_LIBRARY_PATH to avoid AppImage library clashes and falls back to D-Bus
-# ------------------------------------------------------------------------------
 send_notification() {
+    # strip LD_LIBRARY_PATH to dodge appimage library conflicts with notify-send
     local title="$1"
     local message="$2"
     local urgency="${3:-normal}"
     local expire_ms="${4:-4000}"
 
-    # Attempt standard notify-send with clean environment
     if env -u LD_LIBRARY_PATH notify-send \
         -a "TPot.G" \
         -u "$urgency" \
@@ -86,7 +66,6 @@ send_notification() {
         return 0
     fi
 
-    # Fallback directly to Freedesktop D-Bus interface
     local dbus_urgency=1
     if [ "$urgency" = "critical" ]; then
         dbus_urgency=2
@@ -101,10 +80,8 @@ send_notification() {
         "TPot.G" 0 "${ICON_PATH:-dialog-information}" "$title" "$message" '[]' "{\"urgency\": <${dbus_urgency}>}" "$expire_ms" >/dev/null 2>&1 || true
 }
 
-# ------------------------------------------------------------------------------
-# Process Discovery & Health Verification
-# ------------------------------------------------------------------------------
 get_running_pid() {
+    # fall back to /proc and systemd when the pid file is stale or missing
     if [ -f "$PID_FILE" ]; then
         local pid
         pid=$(cat "$PID_FILE" 2>/dev/null | tr -d '[:space:]')
@@ -305,9 +282,6 @@ do_open() {
     xdg-open "http://localhost:$PORT" 2>/dev/null || true
 }
 
-# ------------------------------------------------------------------------------
-# Command Dispatch
-# ------------------------------------------------------------------------------
 case "${1:-start}" in
     start)
         do_start

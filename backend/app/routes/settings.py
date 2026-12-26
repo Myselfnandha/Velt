@@ -105,6 +105,7 @@ async def update_settings(req: SettingsUpdateRequest):
                     status_code=400,
                     detail=f"Setting key '{k}' is not in the permitted settings allowlist.",
                 )
+            # skip masked placeholders so saving unrelated settings doesn't overwrite real secrets
             if k_upper in _SECRET_KEYS and _is_masked_placeholder(v):
                 continue
             v_str = str(v if v is not None else "")
@@ -113,7 +114,6 @@ async def update_settings(req: SettingsUpdateRequest):
                     status_code=400,
                     detail=f"Invalid newline or null character in value for '{k}'.",
                 )
-            # Use normalized key consistently with validation
             sanitized_settings[k_upper] = v_str
         await asyncio.to_thread(save_env_dict, sanitized_settings)
         try:
@@ -135,7 +135,6 @@ async def update_settings(req: SettingsUpdateRequest):
                     pass
         except Exception as dbe:
             logger.warning(f"Failed to mirror updated settings to DB: {dbe}")
-        # Immediately reload running sniffer configuration
         try:
             from app.services.sniffer_service import sniffer_service
             sniffer_service.reload_config()

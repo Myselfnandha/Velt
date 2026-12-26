@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# ==============================================================================
-# Velt — Smart Linux Installer & Auto-Updater
-# Checks if installed -> Updates -> Falls back to clean reinstall if update fails -> Else installs
-# ==============================================================================
 
 set -e
 
@@ -26,10 +22,9 @@ ICONS_DIR="$HOME/.local/share/icons/hicolor/256x256/apps"
 BIN_DIR="$HOME/.local/bin"
 
 echo -e "\n${BLUE}======================================================================${NC}"
-echo -e "${BLUE}  🚀 Velt — Smart Linux Installer & Auto-Updater${NC}"
+echo -e "${BLUE}  🚀 TPot.G — Smart Linux Installer & Auto-Updater${NC}"
 echo -e "${BLUE}======================================================================${NC}\n"
 
-# Function to check if Velt is installed
 is_installed() {
     if [ -f "$SYSTEMD_DIR/$SERVICE_NAME" ] || [ -f "$APPLICATIONS_DIR/$DESKTOP_NAME" ] || [ -f "$BIN_DIR/$CLI_NAME" ]; then
         return 0
@@ -37,7 +32,6 @@ is_installed() {
     return 1
 }
 
-# Function to cleanly uninstall
 run_uninstall() {
     echo -e "${YELLOW}[!] Running clean uninstallation routine...${NC}"
     chmod +x "$SCRIPT_DIR/uninstall.sh" 2>/dev/null || true
@@ -45,6 +39,7 @@ run_uninstall() {
 }
 
 resolve_port() {
+    # match backend port resolution so printed urls point to the right instance
     local p="${PORT:-}"
     local env_file
     if [ -z "$p" ]; then
@@ -100,9 +95,8 @@ exec "$VENV_DIR/bin/python" "$APP_DIR/backend/run.py" "\$@"
 EOF
     chmod +x "$BIN_DIR/$CLI_NAME"
 
-    # Desktop shortcuts disabled — service-only installation
-    # (systemd units are the sole launchers)
 
+    # keep installs service-only; autostart stays off unless the user enables it
     sed "s|__APP_DIR__|$APP_DIR|g" "$SCRIPT_DIR/tg-power-suite.service" > "$SYSTEMD_DIR/$SERVICE_NAME"
     if [ -f "$SCRIPT_DIR/tg-rust-core.service" ]; then
         sed "s|__APP_DIR__|$APP_DIR|g" "$SCRIPT_DIR/tg-rust-core.service" > "$SYSTEMD_DIR/tg-rust-core.service"
@@ -123,16 +117,14 @@ EOF
     fi
 }
 
-# Function to perform clean installation
 do_fresh_install() {
     local app_port
     app_port="$(resolve_port)"
 
     echo -e "\n${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-    echo -e "${CYAN}  📦 Performing Fresh Installation of Velt${NC}"
+    echo -e "${CYAN}  📦 Performing Fresh Installation of TPot.G${NC}"
     echo -e "${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}\n"
 
-    # 1. Virtual Environment Setup
     if [ ! -d "$VENV_DIR" ]; then
         echo -e "${YELLOW}[+] Creating Python virtual environment...${NC}"
         python3 -m venv --system-site-packages "$VENV_DIR"
@@ -142,13 +134,11 @@ do_fresh_install() {
     "$VENV_DIR/bin/pip" install --upgrade pip
     "$VENV_DIR/bin/pip" install -r "$APP_DIR/backend/requirements.txt"
 
-    # 2. Icons, CLI wrapper, Desktop Launcher, and Systemd User Units
     echo -e "${YELLOW}[+] Installing icons, CLI wrapper, desktop entries, and systemd units...${NC}"
     install_launchers_and_units
-    # Autostart on boot is disabled per user configuration. Can be manually started with: tg-power-suite start
 
     echo -e "\n${GREEN}======================================================================${NC}"
-    echo -e "${GREEN}  🎉 Velt Successfully Installed! (Autostart Disabled)${NC}"
+    echo -e "${GREEN}  🎉 TPot.G Successfully Installed! (Autostart Disabled)${NC}"
     echo -e "${GREEN}======================================================================${NC}"
     echo -e "  • Web Dashboard   : ${CYAN}http://localhost:${app_port}${NC}"
     echo -e "  • Manual Start    : ${CYAN}tg-power-suite start --daemon${NC}"
@@ -156,21 +146,19 @@ do_fresh_install() {
     echo -e "${GREEN}======================================================================${NC}\n"
 }
 
-# Function to perform safe in-place update
 do_update() {
+    # stop before touching venv packages, then fall back to clean reinstall on any failure
     local app_port
     app_port="$(resolve_port)"
 
-    echo -e "${CYAN}[!] Existing Velt installation detected.${NC}"
+    echo -e "${CYAN}[!] Existing TPot.G installation detected.${NC}"
     echo -e "${CYAN}[+] Attempting safe in-place update...${NC}\n"
 
-    # Step 1: Stop service temporarily
     if systemctl --user is-active --quiet "$SERVICE_NAME" 2>/dev/null; then
         echo -e "${YELLOW}[1/4] Stopping systemd user service...${NC}"
         systemctl --user stop "$SERVICE_NAME" || return 1
     fi
 
-    # Step 2: Update dependencies
     echo -e "${YELLOW}[2/4] Updating Python virtual environment & packages...${NC}"
     if [ ! -d "$VENV_DIR" ]; then
         python3 -m venv --system-site-packages "$VENV_DIR" || return 1
@@ -178,18 +166,16 @@ do_update() {
     "$VENV_DIR/bin/pip" install --upgrade pip || return 1
     "$VENV_DIR/bin/pip" install -r "$APP_DIR/backend/requirements.txt" || return 1
 
-    # Step 3: Update launchers, CLI wrapper, and systemd service units
     echo -e "${YELLOW}[3/4] Updating desktop launchers, CLI wrapper, and systemd units...${NC}"
     install_launchers_and_units
 
-    # Step 4: Restart Service only if already active
     if systemctl --user is-active --quiet "$SERVICE_NAME" 2>/dev/null; then
         echo -e "${YELLOW}[4/4] Restarting background service...${NC}"
         systemctl --user restart "$SERVICE_NAME" || return 1
     fi
 
     echo -e "\n${GREEN}======================================================================${NC}"
-    echo -e "${GREEN}  ✨ Velt Successfully Updated!${NC}"
+    echo -e "${GREEN}  ✨ TPot.G Successfully Updated!${NC}"
     echo -e "${GREEN}======================================================================${NC}"
     echo -e "  • Web Dashboard   : ${CYAN}http://localhost:${app_port}${NC}"
     echo -e "  • Manual Start    : ${CYAN}tg-power-suite start --daemon${NC}"
@@ -198,7 +184,6 @@ do_update() {
     return 0
 }
 
-# Main Execution Flow
 if is_installed; then
     if do_update; then
         exit 0

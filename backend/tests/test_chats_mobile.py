@@ -29,7 +29,6 @@ async def test_chat_messages_mocked_feed():
             mock_client = AsyncMock()
             mock_client.is_user_authorized = AsyncMock(return_value=True)
 
-            # Mock messages
             mock_msg_text = MagicMock()
             mock_msg_text.id = 101
             mock_msg_text.date = datetime(2026, 10, 22, 12, 0, 0, tzinfo=timezone.utc)
@@ -88,7 +87,6 @@ async def test_send_chat_message_validation():
             mock_client.is_user_authorized = AsyncMock(return_value=True)
             mock_get_client.return_value = mock_client
 
-            # Empty text error
             res = await client.post("/api/chats/123456/send", json={"text": "   "})
             assert res.status_code == 400
             assert "cannot be empty" in res.json()["detail"]
@@ -112,6 +110,7 @@ async def test_send_chat_message_success():
             mock_client.send_message.assert_awaited_once_with(123456, "Hello world!")
 
 
+# preserve telegram pinned/chrono ordering and keep contacts out of the chat list
 @pytest.mark.asyncio
 async def test_list_chats_telegram_ordering_and_contact_separation():
     from telethon.tl.types import User as TgUser, Channel as TgChannel
@@ -262,6 +261,7 @@ def test_telegram_integrated_into_chat_dock_contract():
     assert "onPlayVlc={handlePlayInVlc}" in cinema_src
 
 
+# make sure mobile chat dock defaults stay aligned with turbo pool settings
 @pytest.mark.asyncio
 async def test_chat_dock_extended_telegram_actions_and_turbo_defaults():
     """Verifies reply, edit, delete, forward, react, pin, mark-read, resolve, and Multi-Turbo defaults."""
@@ -285,46 +285,37 @@ async def test_chat_dock_extended_telegram_actions_and_turbo_defaults():
             mock_client.return_value = None
             mock_get_client.return_value = mock_client
 
-            # Reply message forwards reply_to kwarg cleanly
             res_reply = await client.post("/api/chats/123456/send", json={"text": "Replying!", "reply_to_msg_id": 42})
             assert res_reply.status_code == 200
             mock_client.send_message.assert_awaited_with(123456, "Replying!", reply_to=42)
 
-            # Edit message
             res_edit = await client.patch("/api/chats/123456/messages/501", json={"text": "Edited text"})
             assert res_edit.status_code == 200
             assert res_edit.json()["text"] == "Edited text"
 
-            # Delete message
             res_del = await client.delete("/api/chats/123456/messages/501")
             assert res_del.status_code == 200
             assert res_del.json()["deleted_id"] == 501
 
-            # Forward message
             res_fwd = await client.post("/api/chats/123456/messages/501/forward", json={"target_chat_id": "me"})
             assert res_fwd.status_code == 200
             assert res_fwd.json()["forwarded_message_id"] == 777
 
-            # React
             res_react = await client.post("/api/chats/123456/messages/501/react", json={"emoji": "🔥"})
             assert res_react.status_code == 200
             assert res_react.json()["emoji"] == "🔥"
 
-            # Pin & unpin
             res_pin = await client.post("/api/chats/123456/messages/501/pin", json={"unpin": False})
             assert res_pin.status_code == 200 and res_pin.json()["pinned"] is True
             res_unpin = await client.post("/api/chats/123456/messages/501/pin", json={"unpin": True})
             assert res_unpin.status_code == 200 and res_unpin.json()["pinned"] is False
 
-            # Mark read
             res_read = await client.post("/api/chats/123456/read", json={"max_id": 501})
             assert res_read.status_code == 200 and res_read.json()["success"] is True
 
-            # Empty edit rejected
             res_bad_edit = await client.patch("/api/chats/123456/messages/501", json={"text": "  "})
             assert res_bad_edit.status_code == 400
 
-            # Inline bot button returns alert text + updated_message payload
             clicked_msg = MagicMock()
             clicked_msg.click = AsyncMock(return_value="Page 2")
             updated_msg = MagicMock()

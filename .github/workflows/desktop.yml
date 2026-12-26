@@ -1,20 +1,28 @@
 name: Desktop
 
-'on':
+on:
   push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - 'rust_core/**'
+      - 'packaging/**'
+      - 'scripts/**'
+      - '.github/workflows/desktop.yml'
     tags:
-    - v*
-    - desktop-v*
+      - 'v*'
+      - 'desktop-v*'
   workflow_dispatch:
     inputs:
       mode:
-        description: Run mode (ci or release)
+        description: 'Run mode (ci or release)'
         required: true
-        default: release
+        default: 'release'
         type: choice
         options:
-        - ci
-        - release
+          - ci
+          - release
 
 permissions:
   contents: read
@@ -300,12 +308,12 @@ jobs:
         run: |
           set -euo pipefail
           PRERELEASE_FLAG=""
-          if [[ "${TAG}" == *-beta* ]] || [[ "${TAG}" == *-rc* ]] || [[ "${TAG}" == v0.* ]] || [[ "${TAG}" == desktop-v0.* ]]; then
+          if [[ "${TAG}" == v0.* ]] || [[ "${TAG}" == desktop-v0.* ]]; then
             PRERELEASE_FLAG="--prerelease"
           fi
           if ! gh release view "${TAG}" >/dev/null 2>&1; then
             if ! gh release create "${TAG}" \
-              --title "Velt ${TAG}" \
+              --title "TPot.G ${TAG}" \
               --target "${GITHUB_SHA}" \
               --generate-notes \
               ${PRERELEASE_FLAG}; then

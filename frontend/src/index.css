@@ -279,7 +279,6 @@
   contain: layout style paint;
 }
 
-/* Smooth GPU-composited scroll container & zero nested card blur readbacks */
 .cinema-scroll-smooth {
   scroll-behavior: smooth;
   overscroll-behavior-y: contain;
@@ -294,7 +293,6 @@
   -webkit-backdrop-filter: none !important;
 }
 
-/* Continuous Row-Major Cross-Date Panels Flow */
 .cinema-date-panels-flow {
   display: flex;
   flex-direction: column;
@@ -316,7 +314,6 @@
   transition: transform 0.15s ease, opacity 0.15s ease;
 }
 
-/* Single Continuous Uniform Media Grid */
 .cinema-cross-date-grid {
   display: grid;
   width: 100%;
@@ -326,7 +323,6 @@
   align-items: stretch;
 }
 
-/* Date container: participates in parent grid via display:contents */
 .cinema-date-container {
   display: contents;
 }
@@ -358,7 +354,6 @@
   justify-content: space-between;
 }
 
-/* Custom Minimalist Cyber Scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -398,14 +393,11 @@
   height: 0 !important;
 }
 
-/* Mobile & Low-Power Performance Optimizations */
 @media (max-width: 768px) {
-  /* Eliminate CPU-heavy continuous pulse loops on mobile */
   .animate-pulse {
     animation: none !important;
   }
 
-  /* Snappier UI rendering without long transition delays */
   .animate-in {
     animation-duration: 0.1s !important;
   }
@@ -414,7 +406,6 @@
     transition: none !important;
   }
 
-  /* Downgrade heavy backdrop-blur filters to reduce mobile GPU composite overhead */
   .backdrop-blur-xl,
   .backdrop-blur-2xl,
   .backdrop-blur-3xl {
@@ -423,7 +414,6 @@
   }
 }
 
-/* Accessible Reduced-Motion Support */
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
@@ -442,7 +432,6 @@
   }
 }
 
-/* Disable mismatched component transitions during atomic theme switching */
 .theme-switching,
 .theme-switching *,
 .theme-switching *::before,

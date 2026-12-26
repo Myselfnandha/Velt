@@ -125,6 +125,7 @@ async def test_adversarial_sniffer_malicious_inputs_and_edge_limits(tmp_path):
         assert len(res_large) == 3
 
 
+# launching vlc must stay off the event loop so concurrent http requests dont stall
 @pytest.mark.asyncio
 async def test_adversarial_play_in_vlc_non_blocking_event_loop(tmp_path):
     from app.routes.proxy import launch_desktop_vlc

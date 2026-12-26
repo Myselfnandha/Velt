@@ -15,6 +15,10 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 enum class PlayerKind {
+    MPV_NOVA,
+    MPV_JDTECH,
+    MPV,
+    JUST_PLAYER,
     VLC,
     MX_FREE,
     MX_PRO,
@@ -47,6 +51,10 @@ data class PlaybackResult(
  */
 object ExternalPlayerLauncher {
 
+    const val PKG_MPV_NOVA = "com.mpvnova"
+    const val PKG_MPV_JDTECH = "dev.jdtech.mpv"
+    const val PKG_MPV = "is.xyz.mpv"
+    const val PKG_JUST_PLAYER = "com.brouken.player"
     const val PKG_VLC = "org.videolan.vlc"
     const val PKG_MX_FREE = "com.mxtech.videoplayer.ad"
     const val PKG_MX_PRO = "com.mxtech.videoplayer.pro"
@@ -77,6 +85,18 @@ object ExternalPlayerLauncher {
     fun getInstalledPlayers(context: Context): List<InstalledPlayer> {
         val pm = context.packageManager
         val list = mutableListOf<InstalledPlayer>()
+        if (isPackageInstalled(pm, PKG_MPV_NOVA)) {
+            list += InstalledPlayer(PlayerKind.MPV_NOVA, PKG_MPV_NOVA, "mpvNova")
+        }
+        if (isPackageInstalled(pm, PKG_MPV_JDTECH)) {
+            list += InstalledPlayer(PlayerKind.MPV_JDTECH, PKG_MPV_JDTECH, "mpv (jdtech)")
+        }
+        if (isPackageInstalled(pm, PKG_MPV)) {
+            list += InstalledPlayer(PlayerKind.MPV, PKG_MPV, "mpv-android")
+        }
+        if (isPackageInstalled(pm, PKG_JUST_PLAYER)) {
+            list += InstalledPlayer(PlayerKind.JUST_PLAYER, PKG_JUST_PLAYER, "Just Player")
+        }
         if (isPackageInstalled(pm, PKG_VLC)) {
             list += InstalledPlayer(PlayerKind.VLC, PKG_VLC, "VLC for Android")
         }
@@ -90,6 +110,13 @@ object ExternalPlayerLauncher {
         return list
     }
 
+    /** Returns the highest-priority installed mpv-family package, or null if none installed. */
+    fun findPreferredMpvPackage(context: Context): String? {
+        val pm = context.packageManager
+        return listOf(PKG_MPV_NOVA, PKG_MPV_JDTECH, PKG_MPV, PKG_JUST_PLAYER)
+            .firstOrNull { isPackageInstalled(pm, it) }
+    }
+
     fun resolveMimeType(filename: String, declaredMimeType: String?): String {
         val cleaned = declaredMimeType?.trim().orEmpty()
         if (cleaned.isNotEmpty() && cleaned != "application/octet-stream") {
@@ -97,6 +124,34 @@ object ExternalPlayerLauncher {
         }
         val ext = filename.substringAfterLast('.', "").lowercase(Locale.ROOT)
         return EXTENSION_MIME_MAP[ext] ?: "video/*"
+    }
+
+    /**
+     * Appends a short-lived single-stream query token (`?st=<token>`) to a local core stream URL,
+     * replacing any process-wide path stream token with `st` so neither the master `X-Core-Token`
+     * nor the process-wide path token is leaked to non-allowlisted or native players.
+     */
+    fun appendStreamToken(streamUrl: String, streamToken: String?): String {
+        val token = streamToken?.trim().orEmpty()
+        if (token.isEmpty()) return streamUrl
+        val uri = Uri.parse(streamUrl)
+        val scheme = uri.scheme?.lowercase(Locale.ROOT)
+        val host = uri.host?.lowercase(Locale.ROOT)
+        if ((scheme != "http" && scheme != "https") || (host != "127.0.0.1" && host != "localhost")) {
+            return streamUrl
+        }
+        val segments = uri.pathSegments
+        val builder = uri.buildUpon()
+        if (segments.size >= 5 && segments[0] == "stream") {
+            builder.path("")
+            segments.forEachIndexed { index, segment ->
+                builder.appendPath(if (index == 1) "st" else segment)
+            }
+        }
+        if (uri.getQueryParameter("st").isNullOrEmpty()) {
+            builder.appendQueryParameter("st", token)
+        }
+        return builder.build().toString()
     }
 
     /**
@@ -112,19 +167,51 @@ object ExternalPlayerLauncher {
         resumePositionMs: Long = 0L,
         targetPackage: String? = null,
         chooserTitle: String? = null,
+        headers: Map<String, String> = emptyMap(),
+        streamToken: String? = null,
     ): Intent {
-        val resolvedMime = resolveMimeType(filename, mimeType)
-        val base = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(Uri.parse(streamUrl), resolvedMime)
-            putExtra("title", title)
-            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        }
-
         val effectivePkg = targetPackage?.takeIf {
             it.isNotBlank() && isPackageInstalled(context.packageManager, it)
         }
+        val allowedPackages = setOf(
+            PKG_MPV_NOVA, PKG_MPV_JDTECH, PKG_MPV, PKG_JUST_PLAYER,
+            PKG_VLC, PKG_MX_FREE, PKG_MX_PRO,
+        )
+        // don't leak local core auth token to arbitrary chooser apps
+        val effectiveHeaders = if (effectivePkg != null && effectivePkg in allowedPackages) {
+            headers
+        } else {
+            headers.filterKeys { !it.equals("X-Core-Token", ignoreCase = true) }
+        }
+        val effectiveStreamUrl = appendStreamToken(streamUrl, streamToken)
+
+        val resolvedMime = resolveMimeType(filename, mimeType)
+        val base = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(Uri.parse(effectiveStreamUrl), resolvedMime)
+            putExtra("title", title)
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            if (effectiveHeaders.isNotEmpty()) {
+                val headerArray = effectiveHeaders.entries.flatMap { (k, v) -> listOf(k, v) }.toTypedArray()
+                val headerLines = effectiveHeaders.entries.joinToString("\r\n") { (k, v) -> "$k: $v" }
+                putExtra("headers", headerArray)
+                putExtra("http-header-fields", headerLines)
+            }
+        }
 
         return when (effectivePkg) {
+            PKG_MPV_NOVA, PKG_MPV_JDTECH, PKG_MPV, PKG_JUST_PLAYER -> {
+                base.setPackage(effectivePkg)
+                base.putExtra("return_result", true)
+                if (resumePositionMs > 0L) {
+                    base.putExtra(
+                        "position",
+                        resumePositionMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                    )
+                    base.putExtra("position_ms", resumePositionMs)
+                }
+                base
+            }
+
             PKG_VLC -> {
                 base.setPackage(PKG_VLC)
                 base.putExtra("from_start", resumePositionMs <= 0L)
@@ -171,6 +258,8 @@ object ExternalPlayerLauncher {
         mimeType: String? = null,
         resumePositionMs: Long = 0L,
         targetPackage: String? = null,
+        headers: Map<String, String> = emptyMap(),
+        streamToken: String? = null,
     ): Result<Unit> {
         StreamingForegroundService.startStreamingSession(
             context = context,
@@ -186,6 +275,8 @@ object ExternalPlayerLauncher {
             mimeType = mimeType,
             resumePositionMs = resumePositionMs,
             targetPackage = targetPackage,
+            headers = headers,
+            streamToken = streamToken,
         )
 
         return try {
@@ -201,6 +292,8 @@ object ExternalPlayerLauncher {
                     mimeType = mimeType,
                     resumePositionMs = resumePositionMs,
                     targetPackage = null,
+                    headers = headers,
+                    streamToken = streamToken,
                 )
                 try {
                     launcher.launch(fallback)

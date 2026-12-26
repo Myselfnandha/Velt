@@ -84,21 +84,18 @@ def test_parse_http_range_malformed():
 
 def test_parse_http_range_rfc9110_multirange_valid():
     """RFC 9110 Section 14.2: When multipart/byteranges is unsupported, valid multi-range requests return 200 with full content."""
-    # Two valid ranges -> 200 full content
     start, end, status, err = parse_http_range("bytes=0-100, 200-300", 1000)
     assert status == 200
     assert start == 0
     assert end == 999
     assert err is None
 
-    # Suffix and standard range -> 200 full content
     start, end, status, err = parse_http_range("bytes=-100, 500-600", 1000)
     assert status == 200
     assert start == 0
     assert end == 999
     assert err is None
 
-    # Open-ended and standard range -> 200 full content
     start, end, status, err = parse_http_range("bytes=100-200, 800-", 1000)
     assert status == 200
     assert start == 0
@@ -108,14 +105,12 @@ def test_parse_http_range_rfc9110_multirange_valid():
 
 def test_parse_http_range_rfc9110_multirange_unsatisfiable():
     """RFC 9110 Section 14.2: If ALL requested ranges are unsatisfiable, return 416 Range Not Satisfiable."""
-    # All ranges past EOF -> 416
     start, end, status, err = parse_http_range("bytes=1500-2000, 3000-4000", 1000)
     assert status == 416
     assert err is not None
     assert err.status_code == 416
     assert err.headers.get("Content-Range") == "bytes */1000"
 
-    # All ranges inverted or invalid -> 416
     start, end, status, err = parse_http_range("bytes=500-200, 800-700", 1000)
     assert status == 416
     assert err is not None
@@ -129,7 +124,6 @@ def test_playback_tracker_explicit_reset(tmp_path, monkeypatch):
     monkeypatch.setattr("app.services.playback_tracker.DB_PATH", test_db)
     tracker = PlaybackTracker()
 
-    # Seed position at 500s
     tracker.update_progress(
         chat_id="reset_chat",
         message_id=101,
@@ -140,7 +134,6 @@ def test_playback_tracker_explicit_reset(tmp_path, monkeypatch):
     prog = tracker.get_playback_progress("reset_chat", 101)
     assert prog["last_position_seconds"] == 500.0
 
-    # Explicit reset to 0.0 with is_reset=True
     tracker.update_progress(
         chat_id="reset_chat",
         message_id=101,

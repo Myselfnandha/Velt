@@ -11,7 +11,6 @@ from app.auth_v3.session_service import SessionService, Principal, COOKIE_NAME
 
 logger = logging.getLogger("socket_handlers")
 
-# Create Async Socket.IO Server
 sio = socketio.AsyncServer(
     async_mode="asgi",
     cors_allowed_origins="*" if "*" in CORS_ORIGINS else CORS_ORIGINS,
@@ -24,6 +23,7 @@ def is_loopback_socket_environ(environ: dict) -> bool:
     """Checks if the WebSocket connection originates strictly from local loopback."""
     import os
     from app.config import MULTI_TENANT_STREAMING_ENABLED
+    # disable localhost bypass whenever multi-tenant mode is on
     if MULTI_TENANT_STREAMING_ENABLED:
         return False
 
@@ -56,18 +56,15 @@ async def resolve_socket_principal(environ: dict, auth: Any = None) -> Optional[
     """
     raw_token = None
 
-    # 1. From auth payload
     if isinstance(auth, dict):
         raw_token = auth.get("session_token") or auth.get("tg_session")
 
-    # 2. From query string
     if not raw_token:
         qs = parse_qs(environ.get("QUERY_STRING", ""))
         tokens = qs.get("session_token", []) or qs.get("tg_session", [])
         if tokens:
             raw_token = tokens[0]
 
-    # 3. From cookies
     if not raw_token:
         cookie_str = environ.get("HTTP_COOKIE", "")
         if cookie_str:
@@ -79,7 +76,6 @@ async def resolve_socket_principal(environ: dict, auth: Any = None) -> Optional[
             except Exception:
                 pass
 
-    # 4. From Bearer authorization header
     if not raw_token:
         auth_header = environ.get("HTTP_AUTHORIZATION", "")
         if auth_header.startswith("Bearer "):
@@ -143,10 +139,9 @@ def verify_socket_auth(environ: dict, auth: Any = None) -> bool:
     return False
 
 
-# Connect & Disconnect handlers
 @sio.event
 async def connect(sid, environ, auth=None):
-    # Validate origin if Origin header is present and not wildcard
+    # keep unauthenticated cross-origin browser tabs from piggybacking on local sockets
     origin = environ.get("HTTP_ORIGIN")
     if origin and "*" not in CORS_ORIGINS:
         if origin not in CORS_ORIGINS:
@@ -186,16 +181,13 @@ async def connect(sid, environ, auth=None):
     is_admin_or_legacy = (principal is None) or principal.is_admin
     scope_uid = None if is_admin_or_legacy else str(principal.user_id)
 
-    # Send initial snapshots strictly scoped to caller's tenant (admins/legacy see all)
     tasks = queue_manager.get_all_tasks(user_id=scope_uid)
     task_snapshots = [_item_to_state_dict(t) for t in tasks]
     await sio.emit("queue:snapshot", task_snapshots, room=sid)
 
-    # Send current download snapshot
     from app.services.download_manager import download_manager
     await sio.emit("download:snapshot", download_manager.get_all_tasks(user_id=scope_uid), room=sid)
 
-    # Global sniffer feed/status is admin-only
     if is_admin_or_legacy:
         from app.services.sniffer_service import sniffer_service
         await sio.emit("sniffer:status", sniffer_service.get_status(), room=sid)

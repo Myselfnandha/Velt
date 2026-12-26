@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle outer ring matching TPot.G boot screen -->
+    <path
+        android:pathData="M45,32 L63,32 A13,13 0 0 1 76,45 L76,63 A13,13 0 0 1 63,76 L45,76 A13,13 0 0 1 32,63 L32,45 A13,13 0 0 1 45,32 Z"
+        android:strokeAlpha="0.28"
+        android:strokeColor="#FF21C8AB"
+        android:strokeWidth="1.2" />
+
+    <!-- Centered TPot.G squircle badge (36x36 inside safe zone) -->
+    <path android:pathData="M45,36 L63,36 A9,9 0 0 1 72,45 L72,63 A9,9 0 0 1 63,72 L45,72 A9,9 0 0 1 36,63 L36,45 A9,9 0 0 1 45,36 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="72"
+                android:endY="36"
+                android:startX="36"
+                android:startY="72"
+                android:type="linear">
+                <item android:color="#FF21C8AB" android:offset="0.0" />
+                <item android:color="#FF65EBD4" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crisp tilted Send / Paper-plane glyph matching TvBrandLogo -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:rotation="-12">
+        <path
+            android:fillColor="#FF090A0C"
+            android:pathData="M45,46 L64,54 L45,62 L47.6,55.3 L58,54 L47.6,52.7 Z" />
+    </group>
+</vector>

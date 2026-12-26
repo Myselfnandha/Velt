@@ -1,0 +1,54 @@
+{
+  "android_build": {
+    "agp": "8.11.1",
+    "kotlin": "2.1.21",
+    "compose_bom": "2025.02.00",
+    "compose_multiplatform": "1.8.0",
+    "compileSdk": 35,
+    "targetSdk": 35,
+    "minSdk": 26,
+    "ndk": "28.2.13676358",
+    "java": 17
+  },
+  "key_runtime_deps": [
+    {
+      "name": "dev.jdtech.mpv:libmpv",
+      "version": "0.5.1",
+      "risk": "High \u2014 copyleft/notice missing in THIRD_PARTY_NOTICES.md (TV-DEP-001)"
+    },
+    {
+      "name": "androidx.security:security-crypto",
+      "version": "1.1.0-alpha06",
+      "risk": "Medium \u2014 deprecated alpha (TV-DEP-002)"
+    },
+    {
+      "name": "androidx.media3:media3-{exoplayer,ui,session,datasource-okhttp}",
+      "version": "1.5.1",
+      "risk": "Low"
+    },
+    {
+      "name": "androidx.work:work-runtime-ktx",
+      "version": "2.11.2",
+      "risk": "Low"
+    },
+    {
+      "name": "com.google.zxing:core",
+      "version": "3.5.3",
+      "risk": "Low"
+    },
+    {
+      "name": "org.jetbrains.kotlinx:kotlinx-coroutines-android",
+      "version": "1.9.0",
+      "risk": "Low"
+    }
+  ],
+  "rust_core_deps": {
+    "grammers-*": "0.11",
+    "tokio": "1",
+    "axum": "0.8",
+    "aes-gcm": "0.10",
+    "subtle": "2.5",
+    "jni": "0.21",
+    "getrandom": "0.4"
+  }
+}

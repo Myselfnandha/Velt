@@ -1,0 +1,55 @@
+{
+  "commit": "1fcef4b2df169dae46b15e7eabbf61e7ebbef4c6",
+  "root_recovery": "TvMainActivity.dispatchKeyEvent -> TvAppShell.recoverFocus -> lastFocusHolder (NEVER WRITTEN!) -> activeHeaderFocus -> FocusDirection.Next",
+  "screens": {
+    "TopHeader": {
+      "Cinema": {
+        "left": "Cancel",
+        "right": "Settings",
+        "up": "Cancel",
+        "down": "onDownToContent"
+      },
+      "Settings": {
+        "left": "Cinema",
+        "right": "Update/Refresh/Cancel",
+        "up": "Cancel",
+        "down": "FocusDirection.Next (gap: TV-FOCUS-003)"
+      }
+    },
+    "Cinema": {
+      "back_priority": [
+        "detailVideo",
+        "dockSearchExpanded",
+        "showingTopicsInDock",
+        "!showChatDock"
+      ],
+      "dock_header_up": "onFocusHeader -> activeHeaderFocus",
+      "grid_bar_up": "onFocusHeader -> activeHeaderFocus",
+      "known_gaps": [
+        "TV-FOCUS-001",
+        "TV-FOCUS-002"
+      ]
+    },
+    "Settings": {
+      "back_priority": [
+        "activeDrawer",
+        "tab -> CINEMA"
+      ],
+      "drawer": "LocalTvBackHandler(activeDrawer != null) wins over tab BackHandler",
+      "known_gaps": [
+        "TV-FOCUS-003",
+        "TV-UX-001"
+      ]
+    },
+    "Player": {
+      "back_priority": [
+        "playbackError -> onClose()",
+        "isScrubbing",
+        "hudVisible -> hide",
+        "onClose()"
+      ],
+      "hud_canFocus": "hudVisible && playbackError == null",
+      "error_focus": "retryFocus"
+    }
+  }
+}

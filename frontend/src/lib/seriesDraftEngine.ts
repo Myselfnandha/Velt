@@ -19,7 +19,7 @@ export function formatMediaDate(dateVal?: number | string): string {
   let date: Date;
 
   if (!isNaN(num) && num > 0) {
-    // If timestamp is in seconds (< 10^11), convert to milliseconds
+    // handle both unix seconds and js millisecond timestamps
     const ms = num < 10000000000 ? num * 1000 : num;
     date = new Date(ms);
   } else if (typeof dateVal === 'string') {
@@ -63,7 +63,7 @@ export interface WebSeriesEpisode {
   episodeNumber: number;
   episodeLabel: string;
   displayTitle: string;
-  releaseDate: number; // Unix timestamp in seconds
+  releaseDate: number;
   formattedDate: string;
   durationFormatted: string;
   sizeFormatted: string;
@@ -80,17 +80,17 @@ export interface WebSeriesSeason {
 }
 
 export interface WebSeriesDraft {
-  id: string; // Lowercase slug / canonical key
+  id: string;
   seriesTitle: string;
   totalSeasons: number;
   totalEpisodes: number;
   totalBytes: number;
-  latestDate: number; // Timestamp of newest episode
-  earliestDate: number; // Timestamp of oldest episode
+  latestDate: number;
+  earliestDate: number;
   latestDateFormatted: string;
   leadThumbUrl?: string;
-  seasons: WebSeriesSeason[]; // Sorted by seasonNumber ascending (Season 1, Season 2...)
-  activeSeasonNumber: number; // Defaults to first season
+  seasons: WebSeriesSeason[];
+  activeSeasonNumber: number;
 }
 
 export type SeriesSortOption = 'date-desc' | 'date-asc' | 'title-asc' | 'episodes-desc';
@@ -457,7 +457,6 @@ export function draftWebSeriesBySeason(
     });
   });
 
-  // Construct WebSeriesDraft objects
   const drafts: WebSeriesDraft[] = [];
 
   mergedShowsMap.forEach((show, showKey) => {
@@ -471,7 +470,6 @@ export function draftWebSeriesBySeason(
         seasonMap.get(ep.seasonNumber)!.push(ep);
       });
 
-      // Sort episodes inside each season based on episodeSortBy
       const seasons: WebSeriesSeason[] = [];
       let seriesLatestDate = 0;
       let seriesEarliestDate = Number.MAX_SAFE_INTEGER;
@@ -486,7 +484,7 @@ export function draftWebSeriesBySeason(
           if (episodeSortBy === 'date-desc') return b.releaseDate - a.releaseDate;
           if (episodeSortBy === 'date-asc') return a.releaseDate - b.releaseDate;
           if (episodeSortBy === 'episode-desc') return b.episodeNumber - a.episodeNumber;
-          return a.episodeNumber - b.episodeNumber; // Default: episode-asc (1 -> N)
+          return a.episodeNumber - b.episodeNumber;
         });
 
         const seasonBytes = eps.reduce((sum, e) => sum + (e.video.size || e.video.file_size || 0), 0);
@@ -532,12 +530,10 @@ export function draftWebSeriesBySeason(
         activeSeasonNumber: seasons[0]?.seasonNumber || 1,
       });
     } else {
-      // Single solitary episode without siblings treats as standalone
       standaloneVideos.push(...show.episodes.map((e) => e.video));
     }
   });
 
-  // Apply search filtering on drafts if query is provided
   let filteredDrafts = drafts;
   if (filterQuery) {
     filteredDrafts = drafts.filter((d) =>
@@ -546,7 +542,6 @@ export function draftWebSeriesBySeason(
     );
   }
 
-  // Sort Drafts based on seriesSortBy
   filteredDrafts.sort((a, b) => {
     if (seriesSortBy === 'date-desc') return b.latestDate - a.latestDate;
     if (seriesSortBy === 'date-asc') return a.latestDate - b.latestDate;

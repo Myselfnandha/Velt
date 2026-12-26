@@ -44,7 +44,6 @@ async def test_acrm_single_flight_ten_concurrent_requests(acrm):
     reconnect_mock = AsyncMock(return_value=True)
     verify_mock = AsyncMock(return_value=True)
 
-    # Launch 10 simultaneous recovery attempts
     async def caller():
         return await acrm.recover_connection(
             scope=scope,
@@ -55,16 +54,15 @@ async def test_acrm_single_flight_ten_concurrent_requests(acrm):
 
     results = await asyncio.gather(*[caller() for _ in range(10)])
 
-    # All 10 callers must succeed with CONNECTED
     assert len(results) == 10
     assert all(r == ConnectionState.CONNECTED for r in results)
 
-    # Exactly ONE single-flight reconnect and verify must have executed!
     assert reconnect_mock.call_count == 1
     assert verify_mock.call_count == 1
     assert acrm.get_state(scope) == ConnectionState.CONNECTED
 
 
+# if one waiter cancels, the shared reconnect task still needs to finish for everyone else
 @pytest.mark.asyncio
 async def test_acrm_caller_cancellation_preserves_shared_recovery(acrm):
     """
@@ -94,13 +92,11 @@ async def test_acrm_caller_cancellation_preserves_shared_recovery(acrm):
     )
 
     await asyncio.sleep(0.02)
-    # Cancel caller 1
     task1.cancel()
 
     with pytest.raises(asyncio.CancelledError):
         await task1
 
-    # Caller 2 must still complete successfully!
     res2 = await task2
     assert res2 == ConnectionState.CONNECTED
     assert acrm.get_state(scope) == ConnectionState.CONNECTED
@@ -127,12 +123,12 @@ async def test_acrm_mandatory_flood_wait_cooldown_no_reconnect_attempts(acrm):
 
         assert state == ConnectionState.COOLDOWN
         assert acrm.get_state(scope) == ConnectionState.COOLDOWN
-        # Zero network reconnect calls must be dispatched!
         assert reconnect_mock.call_count == 0
     finally:
         rate_governor.reset()
 
 
+# quarantine revoked sessions immediately instead of looping reconnects forever
 @pytest.mark.asyncio
 async def test_acrm_quarantine_revoked_session(acrm):
     """
@@ -155,7 +151,6 @@ async def test_acrm_quarantine_revoked_session(acrm):
     assert acrm.is_quarantined(scope)
     assert acrm.get_state(scope) == ConnectionState.AUTH_REQUIRED
 
-    # Subsequent calls must immediately fail closed as AUTH_REQUIRED
     reconnect_dummy = AsyncMock()
     state2 = await acrm.recover_connection(
         scope=scope,
@@ -178,16 +173,13 @@ async def test_acrm_multi_tenant_scope_isolation(acrm):
     reconnect_a = AsyncMock(return_value=True)
     reconnect_b = AsyncMock(return_value=True)
 
-    # Recover Tenant A
     res_a = await acrm.recover_connection(scope=scope_a, reason=RecoveryReason.SOCKET_RESET, on_reconnect_coro=reconnect_a)
     assert res_a == ConnectionState.CONNECTED
     assert reconnect_a.call_count == 1
     assert reconnect_b.call_count == 0
 
-    # Tenant B state remains independent
     assert acrm.get_state(scope_b) == ConnectionState.CONNECTED
 
-    # Quarantine Tenant A; Tenant B must remain unquarantined
     acrm.quarantine_session(scope_a, "Tenant A manual quarantine")
     assert acrm.is_quarantined(scope_a)
     assert not acrm.is_quarantined(scope_b)
@@ -222,11 +214,9 @@ async def test_acrm_network_monitor_event_notification(acrm):
     scope = RecoveryScope(tenant_id="t1", account_id="acc1", dc_id=2, transport="telethon")
     acrm.set_state(scope, ConnectionState.CONNECTED)
 
-    # Carrier drops
     await acrm.notify_network_changed(online=False, reason="carrier_down")
     assert acrm.get_state(scope) == ConnectionState.DEGRADED
 
-    # Carrier restores
     await acrm.notify_network_changed(online=True, reason="reconnected")
     assert acrm.get_state(scope) == ConnectionState.RECOVERING
 
@@ -266,5 +256,4 @@ async def test_acrm_foreign_dc_recovery(acrm):
     )
 
     assert state == ConnectionState.CONNECTED
-    # Must have called _borrow_exported_sender for DC 4!
     mock_client._borrow_exported_sender.assert_called_once_with(4)

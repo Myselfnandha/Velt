@@ -83,7 +83,6 @@ def isolated_rust_core(tmp_path: Path):
 @pytest.mark.asyncio
 async def test_rust_core_unauthorized_rejection(isolated_rust_core):
     base_url, _token = isolated_rust_core
-    # Calling /api/* without Authorization header must return 401 Unauthorized
     async with httpx.AsyncClient(base_url=base_url) as client:
         resp = await client.post("/api/safety/report_flood", json={"account_idx": 0, "seconds": 0})
         assert resp.status_code == 401, f"Expected 401 without auth, got {resp.status_code}"

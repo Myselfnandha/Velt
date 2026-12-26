@@ -16,7 +16,7 @@ pytestmark = pytest.mark.playwright
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 FRONTEND_DIR = ROOT_DIR / "frontend"
 
-BASE_URL = "http://localhost:8088"
+BASE_URL = os.getenv("TPOTG_E2E_BASE_URL", "http://localhost:8088")
 
 async def _create_test_session():
     sm = get_sessionmaker()

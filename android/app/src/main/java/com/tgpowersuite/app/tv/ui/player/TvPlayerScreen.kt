@@ -1,29 +1,41 @@
+@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.tgpowersuite.app.tv.ui.player
 
 import com.tgpowersuite.app.tv.ui.components.TvSidePanel
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.SharedPreferences
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,6 +50,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,13 +59,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -80,6 +98,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -89,14 +111,19 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -106,23 +133,33 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.session.MediaSession
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.tgpowersuite.app.TgPowerApp
 import com.tgpowersuite.app.core.TelemetryClient
+import com.tgpowersuite.app.tv.player.SeekAccumulator
 import com.tgpowersuite.app.tv.ui.components.TvActionButton
+import com.tgpowersuite.app.tv.ui.components.TvBadge
 import com.tgpowersuite.app.tv.ui.components.TvPrimaryButton
 import com.tgpowersuite.app.tv.ui.components.TvSecondaryButton
+import com.tgpowersuite.app.tv.ui.components.requestFocusWithRetry
 import com.tgpowersuite.app.tv.ui.theme.LocalTPotPalette
+import com.tgpowersuite.app.tv.ui.theme.TvTokens
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+
+private val playerProgressIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 data class TvPlayerRequest(
     val title: String,
@@ -172,8 +209,21 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+private enum class TrackBadgeTone {
+    PREMIUM,
+    LOSSLESS,
+    CODEC,
+    CHANNEL,
+}
+
+private data class TrackBadge(
+    val text: String,
+    val tone: TrackBadgeTone,
+)
+
 private data class TrackOption(
     val label: String,
+    val badges: List<TrackBadge> = emptyList(),
     val group: Tracks.Group,
     val trackIndex: Int,
     val selected: Boolean,
@@ -189,19 +239,23 @@ fun TvPlayerScreen(
     val context = LocalContext.current
     val p = LocalTPotPalette.current
     val playerPalette = remember(p) {
-        p.copy(
-            isDark = true,
-            bgRoot = Color(0xFF070C10),
-            bgSurface = Color(0xFF141D24),
-            bgSurfaceAlt = Color(0xFF1D2832),
-            borderSubtle = Color(0xFF334155),
-            accentBright = if (p.isDark) p.accentBright else Color(0xFF65EBD4),
-            accentDim = if (p.isDark) p.accentDim else Color(0xFF0B2E26),
-            onAccent = if (p.isDark) p.onAccent else Color(0xFF081012),
-            textPrimary = Color(0xFFF8FAFC),
-            textSecondary = Color(0xFFCBD5E1),
-            textMuted = Color(0xFF94A3B8),
-        )
+        if (p.isDark) {
+            p
+        } else {
+            p.copy(
+                isDark = true,
+                bgRoot = Color(0xFF070C10),
+                bgSurface = Color(0xFF141D24),
+                bgSurfaceAlt = Color(0xFF1D2832),
+                borderSubtle = Color(0xFF334155),
+                accentBright = Color(0xFF65EBD4),
+                accentDim = Color(0xFF0B2E26),
+                onAccent = Color(0xFF081012),
+                textPrimary = Color(0xFFF8FAFC),
+                textSecondary = Color(0xFFCBD5E1),
+                textMuted = Color(0xFF94A3B8),
+            )
+        }
     }
 
     DisposableEffect(context) {
@@ -215,10 +269,14 @@ fun TvPlayerScreen(
     var playbackError by remember { mutableStateOf<String?>(null) }
 
     val tvPrefs = remember { context.getSharedPreferences("tv_ui_prefs", android.content.Context.MODE_PRIVATE) }
+    var subtitleStyle by remember { mutableStateOf(SubtitleStylePrefs.loadFrom(tvPrefs)) }
+    val playbackStartElapsedMs = remember(request.streamUrl) { SystemClock.elapsedRealtime() }
 
     val player = remember(request.streamUrl) {
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
         val httpFactory = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(true)
+            .setAllowCrossProtocolRedirects(false)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(30_000)
             .setDefaultRequestProperties(mapOf("Connection" to "close"))
@@ -230,7 +288,13 @@ fun TvPlayerScreen(
         val savedSubEnabled = tvPrefs.getBoolean("subtitle_enabled", !savedSubLabel.equals("Off", ignoreCase = true))
         val savedSubCodes = resolvePrefLangCodes(savedSubLabel)
 
-        ExoPlayer.Builder(context)
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build()
+
+        ExoPlayer.Builder(context, renderersFactory)
+            .setAudioAttributes(audioAttributes,  true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory, extractorsFactory))
             .build()
@@ -255,11 +319,15 @@ fun TvPlayerScreen(
     }
 
     var isPlaying by remember { mutableStateOf(false) }
+    var isBuffering by remember { mutableStateOf(true) }
     var currentPosMs by remember { mutableLongStateOf(request.resumePositionMs) }
     var bufferedPosMs by remember { mutableLongStateOf(0L) }
     var totalDurationMs by remember { mutableLongStateOf((request.durationSec * 1000L).coerceAtLeast(0L)) }
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubTargetMs by remember { mutableLongStateOf(request.resumePositionMs) }
+    val seekAccumulator = remember(request.streamUrl) { SeekAccumulator(debounceMs = 260L) }
+    var seekFlushTick by remember { mutableIntStateOf(0) }
+    var seekRepeatSeen by remember { mutableStateOf(false) }
     var hudVisible by remember { mutableStateOf(true) }
     var hudInteractionTick by remember { mutableIntStateOf(0) }
     var playbackSpeed by remember { mutableFloatStateOf(1f) }
@@ -278,6 +346,8 @@ fun TvPlayerScreen(
     val audioFocus = remember { FocusRequester() }
     val subtitlesFocus = remember { FocusRequester() }
     val speedFocus = remember { FocusRequester() }
+    val qualityFocus = remember { FocusRequester() }
+    val retryFocus = remember { FocusRequester() }
     var pendingDialogReturnTarget by remember { mutableStateOf<FocusRequester?>(null) }
 
     fun effectiveDurationMs(): Long {
@@ -302,6 +372,28 @@ fun TvPlayerScreen(
         seekToSafe(base + deltaMs)
     }
 
+    fun queueDebouncedSeek(deltaMs: Long) {
+        val base = if (isScrubbing) scrubTargetMs else currentPosMs.coerceAtLeast(player.currentPosition.coerceAtLeast(0L))
+        val target = seekAccumulator.addSeek(base, effectiveDurationMs(), deltaMs)
+        currentPosMs = target
+        scrubTargetMs = target
+        seekFlushTick++
+    }
+
+    fun flushDebouncedSeek() {
+        val target = seekAccumulator.flush() ?: return
+        currentPosMs = target
+        scrubTargetMs = target
+        player.seekTo(target)
+    }
+
+    LaunchedEffect(seekFlushTick) {
+        if (seekFlushTick > 0 && seekAccumulator.hasPending()) {
+            delay(seekAccumulator.debounceMs)
+            flushDebouncedSeek()
+        }
+    }
+
     fun snapshotPosAndDur(): Pair<Long, Long> {
         val pos = player.currentPosition.coerceAtLeast(0L)
         val dur = player.duration.takeIf { it > 0 } ?: totalDurationMs
@@ -309,16 +401,33 @@ fun TvPlayerScreen(
     }
 
     fun persistProgress(pos: Long, dur: Long) {
-        if (dur > 0L) {
-            CoroutineScope(Dispatchers.IO).launch {
-                TgPowerApp.instance.localDb.upsertContinueWatching(
-                    chatId = request.chatId,
-                    messageId = request.messageId,
-                    title = request.title,
-                    filename = request.title,
-                    positionMs = pos,
-                    durationMs = dur,
-                )
+        if (dur <= 0L) return
+        val completed = pos >= (dur * 90L) / 100L
+        if (completed) {
+            playerProgressIoScope.launch {
+                runCatching {
+                    val db = TgPowerApp.instance.localDb
+                    db.deleteContinueWatching(request.chatId, request.messageId)
+                    db.markPlaybackCompleted(
+                        chatId = request.chatId,
+                        messageId = request.messageId,
+                        title = request.title,
+                        filename = request.title,
+                    )
+                }
+            }
+        } else if (pos >= 2_000L) {
+            playerProgressIoScope.launch {
+                runCatching {
+                    TgPowerApp.instance.localDb.upsertContinueWatching(
+                        chatId = request.chatId,
+                        messageId = request.messageId,
+                        title = request.title,
+                        filename = request.title,
+                        positionMs = pos,
+                        durationMs = dur,
+                    )
+                }
             }
         }
     }
@@ -328,8 +437,49 @@ fun TvPlayerScreen(
         persistProgress(pos, dur)
     }
 
+    fun retryPlayback() {
+        playbackError = null
+        isBuffering = true
+        val resumeAt = currentPosMs.coerceAtLeast(player.currentPosition.coerceAtLeast(0L))
+        if (resumeAt > 0L) {
+            player.seekTo(resumeAt)
+        }
+        player.prepare()
+        player.play()
+        hudInteractionTick++
+    }
+
     DisposableEffect(player) {
+        val mediaSession = runCatching {
+            MediaSession.Builder(context, player)
+                .setId("TvPlayer-${System.identityHashCode(player)}")
+                .build()
+        }.getOrNull()
+        var streamReadyReported = false
         val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                isBuffering = playbackState == Player.STATE_BUFFERING
+                if (playbackState == Player.STATE_READY) {
+                    playbackError = null
+                    if (!streamReadyReported) {
+                        streamReadyReported = true
+                        val ttfbMs = (SystemClock.elapsedRealtime() - playbackStartElapsedMs).coerceAtLeast(0L)
+                        TelemetryClient.track(
+                            context = context,
+                            event = "stream_ready",
+                            player = "media3",
+                            durationMs = ttfbMs,
+                            meta = buildSanitizedPlaybackMeta(
+                                tracks = tracksSnapshot,
+                                fallbackMime = request.mimeType,
+                                error = null,
+                                decoderFallbackEnabled = true,
+                            ),
+                        )
+                    }
+                }
+            }
+
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
             }
@@ -339,20 +489,31 @@ fun TvPlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                isBuffering = false
+                val elapsedMs = (SystemClock.elapsedRealtime() - playbackStartElapsedMs).coerceAtLeast(0L)
                 TelemetryClient.track(
                     context = context,
                     event = "player_error",
                     player = "media3",
+                    durationMs = elapsedMs,
                     errorCode = error.errorCodeName,
+                    meta = buildSanitizedPlaybackMeta(
+                        tracks = tracksSnapshot,
+                        fallbackMime = request.mimeType,
+                        error = error,
+                        decoderFallbackEnabled = true,
+                    ),
                 )
-                playbackError = error.localizedMessage ?: "Playback failed (${error.errorCodeName})"
+                playbackError = formatPlaybackError(error)
                 hudVisible = true
             }
         }
         player.addListener(listener)
         onDispose {
+            flushDebouncedSeek()
             saveProgressNow()
             player.removeListener(listener)
+            mediaSession?.release()
             player.release()
         }
     }
@@ -361,6 +522,7 @@ fun TvPlayerScreen(
     DisposableEffect(lifecycleOwner, player) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                flushDebouncedSeek()
                 player.pause()
                 saveProgressNow()
             }
@@ -373,7 +535,7 @@ fun TvPlayerScreen(
 
     LaunchedEffect(player) {
         while (true) {
-            if (!isScrubbing) {
+            if (!isScrubbing && !seekAccumulator.hasPending()) {
                 val pos = player.currentPosition.coerceAtLeast(0L)
                 currentPosMs = pos
             }
@@ -384,26 +546,31 @@ fun TvPlayerScreen(
         }
     }
 
-    // Periodically persist Continue Watching every 10s (read ExoPlayer on Main, write DB on IO)
     LaunchedEffect(player) {
+        // checkpoint watch position periodically in case playback gets killed
         while (true) {
             delay(10_000L)
             val (pos, dur) = snapshotPosAndDur()
-            withContext(Dispatchers.IO) { persistProgress(pos, dur) }
+            persistProgress(pos, dur)
         }
     }
 
-    // Auto-hide HUD after 5s when playing
-    LaunchedEffect(hudVisible, isPlaying, showAudioDialog, showSubtitleDialog, showSpeed, showQuality, hudInteractionTick, isScrubbing) {
-        if (hudVisible && isPlaying && !showAudioDialog && !showSubtitleDialog && !showSpeed && !showQuality && !isScrubbing) {
-            delay(5_000L)
+    LaunchedEffect(hudVisible, isPlaying, playbackError, showAudioDialog, showSubtitleDialog, showSpeed, showQuality, hudInteractionTick, isScrubbing) {
+        // tuck hud away once playback settles
+        if (hudVisible && isPlaying && playbackError == null && !showAudioDialog && !showSubtitleDialog && !showSpeed && !showQuality && !isScrubbing) {
+            delay(2_200L)
             hudVisible = false
         }
     }
 
-    // Transfer D-pad focus reliably when HUD visibility or track picker dialogs change
-    LaunchedEffect(hudVisible, showAudioDialog, showSubtitleDialog, showSpeed, showQuality) {
-        if (!showAudioDialog && !showSubtitleDialog && !showSpeed && !showQuality) {
+    LaunchedEffect(playbackError) {
+        if (playbackError != null) {
+            requestFocusWithRetry(retryFocus)
+        }
+    }
+
+    LaunchedEffect(hudVisible, playbackError, showAudioDialog, showSubtitleDialog, showSpeed, showQuality) {
+        if (playbackError == null && !showAudioDialog && !showSubtitleDialog && !showSpeed && !showQuality) {
             val target = if (hudVisible) {
                 pendingDialogReturnTarget ?: playPauseFocus
             } else {
@@ -421,7 +588,9 @@ fun TvPlayerScreen(
     }
 
     BackHandler {
-        if (isScrubbing) {
+        if (playbackError != null) {
+            onClose()
+        } else if (isScrubbing) {
             isScrubbing = false
             scrubTargetMs = currentPosMs
         } else if (hudVisible) {
@@ -438,10 +607,24 @@ fun TvPlayerScreen(
             .focusGroup()
             .focusRequester(rootFocus)
             .focusProperties {
-                canFocus = !hudVisible && !showAudioDialog && !showSubtitleDialog
+                canFocus = !hudVisible && !showAudioDialog && !showSubtitleDialog && !showSpeed && !showQuality
             }
             .focusable()
             .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyUp) {
+                    when (ev.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_LEFT,
+                        KeyEvent.KEYCODE_DPAD_RIGHT,
+                        KeyEvent.KEYCODE_MEDIA_REWIND,
+                        KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                            if (seekRepeatSeen) {
+                                seekRepeatSeen = false
+                                flushDebouncedSeek()
+                            }
+                        }
+                    }
+                    return@onPreviewKeyEvent false
+                }
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 hudInteractionTick++
                 when (ev.nativeKeyEvent.keyCode) {
@@ -452,33 +635,42 @@ fun TvPlayerScreen(
                         } else false
                     }
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
-                        if (!hudVisible) {
-                            seekBySafe(-10_000L)
+                        if (!hudVisible && playbackError == null) {
+                            if (ev.nativeKeyEvent.repeatCount > 0) seekRepeatSeen = true
+                            val step = if (ev.nativeKeyEvent.repeatCount > 0) -30_000L else -10_000L
+                            queueDebouncedSeek(step)
                             hudVisible = true
                             true
                         } else false
                     }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        if (!hudVisible) {
-                            seekBySafe(10_000L)
+                        if (!hudVisible && playbackError == null) {
+                            if (ev.nativeKeyEvent.repeatCount > 0) seekRepeatSeen = true
+                            val step = if (ev.nativeKeyEvent.repeatCount > 0) 30_000L else 10_000L
+                            queueDebouncedSeek(step)
                             hudVisible = true
                             true
                         } else false
                     }
                     KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                        seekBySafe(-10_000L)
+                        if (ev.nativeKeyEvent.repeatCount > 0) seekRepeatSeen = true
+                        val step = if (ev.nativeKeyEvent.repeatCount > 0) -30_000L else -10_000L
+                        queueDebouncedSeek(step)
                         hudVisible = true
                         true
                     }
                     KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                        seekBySafe(10_000L)
+                        if (ev.nativeKeyEvent.repeatCount > 0) seekRepeatSeen = true
+                        val step = if (ev.nativeKeyEvent.repeatCount > 0) 30_000L else 10_000L
+                        queueDebouncedSeek(step)
                         hudVisible = true
                         true
                     }
-                    KeyEvent.KEYCODE_MEDIA_PLAY -> { player.play(); true }
-                    KeyEvent.KEYCODE_MEDIA_PAUSE -> { player.pause(); hudVisible = true; true }
+                    KeyEvent.KEYCODE_MEDIA_PLAY -> { flushDebouncedSeek(); player.play(); true }
+                    KeyEvent.KEYCODE_MEDIA_PAUSE -> { flushDebouncedSeek(); player.pause(); hudVisible = true; true }
                     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> {
                         if (ev.nativeKeyEvent.repeatCount > 0) return@onPreviewKeyEvent true
+                        flushDebouncedSeek()
                         if (player.isPlaying) player.pause() else player.play()
                         hudVisible = true
                         true
@@ -494,7 +686,6 @@ fun TvPlayerScreen(
                     else -> false
                 }
             }
-            .focusable()
             .pointerInput(hudVisible) {
                 detectTapGestures(
                     onTap = {
@@ -513,31 +704,80 @@ fun TvPlayerScreen(
                     isFocusableInTouchMode = false
                     descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     this.player = player
+                    applySubtitleStyle(this, subtitleStyle)
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT,
                     )
                 }
             },
+            update = { view ->
+                if (view.player !== player) {
+                    view.player = player
+                }
+                applySubtitleStyle(view, subtitleStyle)
+            },
+            onRelease = { view ->
+                view.player = null
+            },
             modifier = Modifier.fillMaxSize(),
         )
 
-        if (playbackError != null) {
+        if (isBuffering && playbackError == null) {
             Box(
                 modifier = Modifier
                     .align(Alignment.Center)
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(
+                    color = playerPalette.accentBright,
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(30.dp),
+                )
+            }
+        }
+
+        if (playbackError != null) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
                     .padding(32.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.Black.copy(alpha = 0.85f))
-                    .border(1.dp, p.danger.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                    .widthIn(max = 520.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.Black.copy(alpha = 0.88f))
+                    .border(1.dp, p.danger.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 24.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
                     text = playbackError!!,
                     color = Color.White,
-                    fontSize = 13.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TvPrimaryButton(
+                        label = "Retry",
+                        onClick = { retryPlayback() },
+                        modifier = Modifier.focusRequester(retryFocus),
+                    )
+                    TvSecondaryButton(
+                        label = "Open in VLC",
+                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        onClick = {
+                            saveProgressNow()
+                            val posMs = player.currentPosition.coerceAtLeast(0L)
+                            player.pause()
+                            onOpenExternalVlc(posMs)
+                        },
+                        compact = true,
+                    )
+                }
             }
         }
 
@@ -551,6 +791,7 @@ fun TvPlayerScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .focusProperties { canFocus = hudVisible && playbackError == null }
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
@@ -562,7 +803,6 @@ fun TvPlayerScreen(
                     )
                     .padding(28.dp),
             ) {
-                // Top Bar
                 Row(
                     modifier = Modifier.fillMaxWidth().align(Alignment.TopStart),
                     verticalAlignment = Alignment.CenterVertically,
@@ -595,6 +835,22 @@ fun TvPlayerScreen(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
+                    val activeVideoBadges = remember(tracksSnapshot) {
+                        extractTracks(tracksSnapshot, C.TRACK_TYPE_VIDEO)
+                            .firstOrNull { it.selected }
+                            ?.badges
+                            .orEmpty()
+                    }
+                    if (activeVideoBadges.isNotEmpty()) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            activeVideoBadges.forEach { badge ->
+                                TrackQualityBadge(badge)
+                            }
+                        }
+                    }
                     TvSecondaryButton(
                         label = "Open in VLC",
                         icon = Icons.AutoMirrored.Rounded.OpenInNew,
@@ -617,7 +873,6 @@ fun TvPlayerScreen(
                     )
                 }
 
-                // Bottom YouTube-style Timeline Scrub Bar & Controls
                 Column(
                     modifier = Modifier.fillMaxWidth().align(Alignment.BottomStart),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -674,7 +929,7 @@ fun TvPlayerScreen(
                             Text(
                                 text = "Press OK to jump · Left/Right to scrub",
                                 color = playerPalette.accentBright,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
                             )
                         }
@@ -772,6 +1027,7 @@ fun TvPlayerScreen(
                                 },
                             compact = true,
                         )
+                        val hasQualityButton = extractTracks(tracksSnapshot, C.TRACK_TYPE_VIDEO).size > 1
                         TvSecondaryButton(
                             label = "${playbackSpeed}x",
                             icon = Icons.Rounded.Speed,
@@ -786,15 +1042,28 @@ fun TvPlayerScreen(
                                     up = seekbarFocus
                                     down = speedFocus
                                     left = subtitlesFocus
-                                    right = speedFocus
+                                    right = if (hasQualityButton) qualityFocus else speedFocus
                                 },
                             compact = true,
                         )
-                        if (extractTracks(tracksSnapshot, C.TRACK_TYPE_VIDEO).size > 1) {
-                            TvSecondaryButton("Quality", {
-                                hudInteractionTick++
-                                showQuality = true
-                            }, compact = true)
+                        if (hasQualityButton) {
+                            TvSecondaryButton(
+                                label = "Quality",
+                                onClick = {
+                                    hudInteractionTick++
+                                    pendingDialogReturnTarget = qualityFocus
+                                    showQuality = true
+                                },
+                                modifier = Modifier
+                                    .focusRequester(qualityFocus)
+                                    .focusProperties {
+                                        up = seekbarFocus
+                                        down = qualityFocus
+                                        left = speedFocus
+                                        right = qualityFocus
+                                    },
+                                compact = true,
+                            )
                         }
                     }
                 }
@@ -844,9 +1113,13 @@ fun TvPlayerScreen(
         }
 
         if (showSubtitleDialog) {
-            TrackPickerDialog(
-                title = "Subtitles",
+            SubtitlePickerDialog(
                 options = extractTracks(tracksSnapshot, C.TRACK_TYPE_TEXT),
+                style = subtitleStyle,
+                onStyleChange = { updated ->
+                    subtitleStyle = updated
+                    updated.saveTo(tvPrefs)
+                },
                 onSelect = { opt ->
                     player.trackSelectionParameters = player.trackSelectionParameters
                         .buildUpon()
@@ -903,25 +1176,104 @@ private fun formatLangPrefName(rawLang: String?): String? {
         ?: clean.uppercase(Locale.US)
 }
 
-private fun formatAudioMeta(fmt: androidx.media3.common.Format): String? {
-    val ch = when (fmt.channelCount) {
-        1 -> "Mono"
-        2 -> "Stereo"
-        6 -> "5.1"
-        8 -> "7.1"
-        else -> if (fmt.channelCount > 0) "${fmt.channelCount}ch" else null
+private val DTS_LABEL_REGEX = Regex("""\bdts\b""")
+private val HDR_LABEL_REGEX = Regex("""\bhdr\b""")
+
+private fun extractAudioBadges(fmt: androidx.media3.common.Format): List<TrackBadge> {
+    val mime = fmt.sampleMimeType?.lowercase(Locale.ROOT).orEmpty()
+    val codecs = fmt.codecs?.lowercase(Locale.ROOT).orEmpty()
+    val labelLower = fmt.label?.lowercase(Locale.ROOT).orEmpty()
+
+    val isAtmos = mime == "audio/eac3-joc" ||
+        "joc" in codecs ||
+        "ec+3" in codecs ||
+        "atmos" in labelLower
+
+    val codecBadge = when {
+        mime == "audio/true-hd" ||
+            mime == "audio/mlp" ||
+            "truehd" in codecs ||
+            "mlpa" in codecs ||
+            "truehd" in labelLower ||
+            "true-hd" in labelLower -> TrackBadge("TrueHD", TrackBadgeTone.LOSSLESS)
+
+        mime == "audio/vnd.dts.hd;profile=lbr" ||
+            "dtse" in codecs -> TrackBadge("DTS", TrackBadgeTone.CODEC)
+
+        mime == "audio/vnd.dts.hd" ||
+            "dts-hd" in labelLower ||
+            "dtshd" in labelLower ||
+            "dts-ma" in labelLower ||
+            "dtsh" in codecs ||
+            "dtsl" in codecs -> TrackBadge("DTS-HD", TrackBadgeTone.LOSSLESS)
+
+        mime == "audio/vnd.dts" ||
+            "dtsc" in codecs ||
+            DTS_LABEL_REGEX.containsMatchIn(labelLower) -> TrackBadge("DTS", TrackBadgeTone.CODEC)
+
+        mime == "audio/eac3" ||
+            mime == "audio/eac3-joc" ||
+            "ec-3" in codecs ||
+            "ec+3" in codecs ||
+            "eac3" in codecs -> TrackBadge("DD+", TrackBadgeTone.CODEC)
+
+        mime == "audio/ac3" ||
+            "ac-3" in codecs ||
+            "ac3" in codecs -> TrackBadge("AC3", TrackBadgeTone.CODEC)
+
+        mime == "audio/flac" || "flac" in codecs -> TrackBadge("FLAC", TrackBadgeTone.LOSSLESS)
+        mime == "audio/opus" || "opus" in codecs -> TrackBadge("OPUS", TrackBadgeTone.CODEC)
+        mime == "audio/mp4a-latm" || "mp4a" in codecs || "aac" in codecs -> TrackBadge("AAC", TrackBadgeTone.CODEC)
+        mime == "audio/mpeg" -> TrackBadge("MP3", TrackBadgeTone.CODEC)
+        else -> fmt.codecs
+            ?.substringBefore('.')
+            ?.uppercase(Locale.US)
+            ?.takeIf { it.isNotBlank() && it.length <= 6 }
+            ?.let { TrackBadge(it, TrackBadgeTone.CODEC) }
     }
-    val codec = when (fmt.sampleMimeType?.lowercase(Locale.ROOT)) {
-        "audio/eac3", "audio/eac3-joc" -> "EAC3"
-        "audio/ac3" -> "AC3"
-        "audio/mp4a-latm" -> "AAC"
-        "audio/vnd.dts", "audio/vnd.dts.hd" -> "DTS"
-        "audio/opus" -> "Opus"
-        "audio/flac" -> "FLAC"
-        "audio/mpeg" -> "MP3"
-        else -> fmt.codecs?.substringBefore('.')?.uppercase(Locale.US)?.takeIf { it.isNotBlank() }
+
+    val channelBadge = when {
+        fmt.channelCount >= 8 -> TrackBadge("7.1", TrackBadgeTone.CHANNEL)
+        fmt.channelCount == 6 -> TrackBadge("5.1", TrackBadgeTone.CHANNEL)
+        fmt.channelCount == 3 -> TrackBadge("2.1", TrackBadgeTone.CHANNEL)
+        fmt.channelCount == 2 -> TrackBadge("2.0", TrackBadgeTone.CHANNEL)
+        fmt.channelCount == 1 -> TrackBadge("Mono", TrackBadgeTone.CHANNEL)
+        fmt.channelCount > 0 -> TrackBadge("${fmt.channelCount}ch", TrackBadgeTone.CHANNEL)
+        else -> null
     }
-    return listOfNotNull(ch, codec).joinToString(" ").takeIf { it.isNotBlank() }
+
+    return buildList {
+        if (isAtmos) add(TrackBadge("ATMOS", TrackBadgeTone.PREMIUM))
+        if (codecBadge != null) add(codecBadge)
+        if (channelBadge != null) add(channelBadge)
+    }
+}
+
+private fun extractVideoBadges(fmt: androidx.media3.common.Format): List<TrackBadge> {
+    val mime = fmt.sampleMimeType?.lowercase(Locale.ROOT).orEmpty()
+    val codecs = fmt.codecs?.lowercase(Locale.ROOT).orEmpty()
+    val labelLower = fmt.label?.lowercase(Locale.ROOT).orEmpty()
+
+    val isDolbyVision = mime == "video/dolby-vision" ||
+        "dvhe" in codecs ||
+        "dvav" in codecs ||
+        "dva1" in codecs ||
+        "dvh1" in codecs
+    val isHdr10Plus = "hdr10+" in labelLower ||
+        "hdr10plus" in labelLower ||
+        "hdr10+" in codecs
+    val colorTransfer = fmt.colorInfo?.colorTransfer
+    val isHdr = colorTransfer == C.COLOR_TRANSFER_ST2084 ||
+        colorTransfer == C.COLOR_TRANSFER_HLG ||
+        HDR_LABEL_REGEX.containsMatchIn(labelLower)
+
+    return buildList {
+        when {
+            isDolbyVision -> add(TrackBadge("DV", TrackBadgeTone.PREMIUM))
+            isHdr10Plus -> add(TrackBadge("HDR10+", TrackBadgeTone.PREMIUM))
+            isHdr -> add(TrackBadge("HDR", TrackBadgeTone.LOSSLESS))
+        }
+    }
 }
 
 private fun extractTracks(tracks: Tracks, trackType: Int): List<TrackOption> {
@@ -933,17 +1285,21 @@ private fun extractTracks(tracks: Tracks, trackType: Int): List<TrackOption> {
             val fmt = group.getTrackFormat(i)
             val langName = formatLangPrefName(fmt.language)
             val trackTitle = fmt.label?.trim()?.takeIf { it.isNotBlank() && !it.equals("und", ignoreCase = true) }
-            val meta = if (trackType == C.TRACK_TYPE_AUDIO) formatAudioMeta(fmt) else null
+            val badges = when (trackType) {
+                C.TRACK_TYPE_AUDIO -> extractAudioBadges(fmt)
+                C.TRACK_TYPE_VIDEO -> extractVideoBadges(fmt)
+                else -> emptyList()
+            }
             val parts = buildList {
                 if (trackType == C.TRACK_TYPE_VIDEO && fmt.height > 0) add("${fmt.height}p")
                 if (langName != null) add(langName)
                 if (trackTitle != null && !trackTitle.equals(langName, ignoreCase = true)) add(trackTitle)
-                if (meta != null) add(meta)
             }
             val label = parts.joinToString(" · ").ifBlank { "Track ${result.size + 1}" }
             result.add(
                 TrackOption(
                     label = label,
+                    badges = badges,
                     group = group,
                     trackIndex = i,
                     selected = group.isTrackSelected(i),
@@ -955,6 +1311,461 @@ private fun extractTracks(tracks: Tracks, trackType: Int): List<TrackOption> {
 }
 
 @Composable
+private fun TrackQualityBadge(badge: TrackBadge) {
+    val p = LocalTPotPalette.current
+    val (bg, fg) = when (badge.tone) {
+        TrackBadgeTone.PREMIUM -> p.accentAmber.copy(alpha = 0.22f) to p.accentAmber
+        TrackBadgeTone.LOSSLESS -> p.accentBlue.copy(alpha = 0.22f) to p.accentBlue
+        TrackBadgeTone.CODEC -> p.accentDim to p.accentBright
+        TrackBadgeTone.CHANNEL -> p.textPrimary.copy(alpha = 0.12f) to p.textSecondary
+    }
+    TvBadge(text = badge.text, bgColor = bg, textColor = fg)
+}
+
+@Composable
+private fun TrackPickerRow(
+    label: String,
+    badges: List<TrackBadge>,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = LocalTPotPalette.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = when {
+            pressed -> TvTokens.PressScale
+            focused -> TvTokens.FocusScale
+            else -> 1f
+        },
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "trackRowScale",
+    )
+    val targetBg = when {
+        pressed -> p.accent.copy(alpha = 0.26f).compositeOver(p.bgSurfaceAlt)
+        focused -> p.accent.copy(alpha = 0.22f).compositeOver(p.bgSurfaceAlt)
+        selected -> p.accent.copy(alpha = 0.14f).compositeOver(p.bgSurfaceAlt)
+        else -> p.bgSurfaceAlt.copy(alpha = 0.65f)
+    }
+    val bg by animateColorAsState(targetBg, label = "trackRowBg")
+    val borderColor = when {
+        focused -> p.accentBright
+        selected -> p.accent.copy(alpha = 0.72f)
+        else -> p.borderSubtle.copy(alpha = 0.75f)
+    }
+    val borderWidth = when {
+        focused -> 3.dp
+        selected -> 1.5.dp
+        else -> TvTokens.BorderThin
+    }
+    val shape = RoundedCornerShape(TvTokens.ButtonRadius)
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .zIndex(if (focused) 1f else 0f)
+            .scale(scale)
+            .clip(shape)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = p.accentBright),
+                onClick = onClick,
+            ),
+        shape = shape,
+        color = bg,
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
+        border = BorderStroke(width = borderWidth, color = borderColor),
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            val rowMaxWidth = maxWidth
+            val isNarrow = rowMaxWidth < 420.dp
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (isNarrow) 8.dp else 10.dp),
+            ) {
+                if (selected) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = "Selected",
+                        tint = p.accentBright,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Text(
+                    text = label,
+                    color = if (selected || focused) p.textPrimary else p.textSecondary,
+                    fontSize = 14.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (badges.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.widthIn(max = rowMaxWidth * if (isNarrow) 0.42f else 0.55f),
+                        horizontalArrangement = Arrangement.spacedBy(if (isNarrow) 4.dp else 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        badges.forEach { badge ->
+                            TrackQualityBadge(badge)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private enum class SubtitleTextSize(val label: String, val fraction: Float, val previewSp: Float) {
+    SMALL("Small", 0.040f, 12f),
+    NORMAL("Normal", 0.0533f, 15f),
+    LARGE("Large", 0.068f, 18f),
+    XL("XL", 0.084f, 21f),
+}
+
+private enum class SubtitleTextColor(val label: String, val argb: Int) {
+    WHITE("White", 0xFFFFFFFF.toInt()),
+    YELLOW("Yellow", 0xFFFFE500.toInt()),
+    CYAN("Cyan", 0xFF00E5FF.toInt()),
+    GREEN("Green", 0xFF69F0AE.toInt()),
+}
+
+private enum class SubtitleBackground(val label: String, val bgArgb: Int, val edgeType: Int) {
+    NONE("None", android.graphics.Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_NONE),
+    SHADOW("Shadow", android.graphics.Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW),
+    BOX("Box", 0xB3000000.toInt(), CaptionStyleCompat.EDGE_TYPE_NONE),
+    SOLID("Solid", 0xFF000000.toInt(), CaptionStyleCompat.EDGE_TYPE_NONE),
+}
+
+private enum class SubtitlePosition(val label: String, val bottomPaddingFraction: Float) {
+    LOW("Low", 0.04f),
+    NORMAL("Normal", 0.08f),
+    HIGH("High", 0.15f),
+}
+
+private data class SubtitleStylePrefs(
+    val textSize: SubtitleTextSize = SubtitleTextSize.NORMAL,
+    val textColor: SubtitleTextColor = SubtitleTextColor.WHITE,
+    val background: SubtitleBackground = SubtitleBackground.SHADOW,
+    val position: SubtitlePosition = SubtitlePosition.NORMAL,
+) {
+    val isCustomized: Boolean
+        get() = this != DEFAULT
+
+    fun saveTo(prefs: SharedPreferences) {
+        prefs.edit()
+            .putString(KEY_SIZE, textSize.name)
+            .putString(KEY_COLOR, textColor.name)
+            .putString(KEY_BG, background.name)
+            .putString(KEY_POS, position.name)
+            .apply()
+    }
+
+    companion object {
+        val DEFAULT = SubtitleStylePrefs()
+        private const val KEY_SIZE = "sub_style_size"
+        private const val KEY_COLOR = "sub_style_color"
+        private const val KEY_BG = "sub_style_bg"
+        private const val KEY_POS = "sub_style_pos"
+
+        fun loadFrom(prefs: SharedPreferences): SubtitleStylePrefs {
+            val size = prefs.getString(KEY_SIZE, null)
+                ?.let { runCatching { SubtitleTextSize.valueOf(it) }.getOrNull() }
+                ?: DEFAULT.textSize
+            val color = prefs.getString(KEY_COLOR, null)
+                ?.let { runCatching { SubtitleTextColor.valueOf(it) }.getOrNull() }
+                ?: DEFAULT.textColor
+            val bg = prefs.getString(KEY_BG, null)
+                ?.let { runCatching { SubtitleBackground.valueOf(it) }.getOrNull() }
+                ?: DEFAULT.background
+            val pos = prefs.getString(KEY_POS, null)
+                ?.let { runCatching { SubtitlePosition.valueOf(it) }.getOrNull() }
+                ?: DEFAULT.position
+            return SubtitleStylePrefs(size, color, bg, pos)
+        }
+    }
+}
+
+private fun applySubtitleStyle(playerView: PlayerView, prefs: SubtitleStylePrefs) {
+    val subView = playerView.subtitleView ?: return
+    val isCustom = prefs.isCustomized
+    subView.setApplyEmbeddedStyles(!isCustom)
+    subView.setApplyEmbeddedFontSizes(!isCustom)
+    subView.setStyle(
+        CaptionStyleCompat(
+            prefs.textColor.argb,
+            prefs.background.bgArgb,
+            android.graphics.Color.TRANSPARENT,
+            prefs.background.edgeType,
+            android.graphics.Color.BLACK,
+            null,
+        ),
+    )
+    subView.setFractionalTextSize(prefs.textSize.fraction)
+    subView.setBottomPaddingFraction(prefs.position.bottomPaddingFraction)
+}
+
+@Composable
+private fun SubtitleStylePill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = LocalTPotPalette.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = when {
+            pressed -> TvTokens.PressScale
+            focused -> TvTokens.FocusScale
+            else -> 1f
+        },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "subStylePillScale",
+    )
+    val bg by animateColorAsState(
+        targetValue = when {
+            focused -> p.accentBright
+            selected -> p.accentDim
+            else -> p.bgSurfaceAlt
+        },
+        label = "subStylePillBg",
+    )
+    val fg by animateColorAsState(
+        targetValue = when {
+            focused -> p.onAccent
+            selected -> p.accentBright
+            else -> p.textSecondary
+        },
+        label = "subStylePillFg",
+    )
+    val borderColor = when {
+        focused -> p.accentBright
+        selected -> p.accentBright.copy(alpha = 0.65f)
+        else -> p.borderSubtle.copy(alpha = 0.7f)
+    }
+    val shape = RoundedCornerShape(TvTokens.ButtonRadius)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .zIndex(if (focused) 1f else 0f)
+            .scale(scale)
+            .clip(shape)
+            .background(bg)
+            .border(TvTokens.BorderThin, borderColor, shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = label,
+            color = fg,
+            fontSize = 13.sp,
+            fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun SubtitlePickerDialog(
+    options: List<TrackOption>,
+    style: SubtitleStylePrefs,
+    onStyleChange: (SubtitleStylePrefs) -> Unit,
+    onSelect: (TrackOption) -> Unit,
+    onDisable: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val p = LocalTPotPalette.current
+    var showStyleTab by remember { mutableStateOf(false) }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        val first = remember { FocusRequester() }
+        val slide = remember { Animatable(1f) }
+        LaunchedEffect(Unit) {
+            requestFocusWithRetry(first)
+            slide.animateTo(0f, tween(200))
+        }
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.40f)),
+        ) {
+            val panelWidth = (maxWidth * 0.50f)
+                .coerceAtLeast(420.dp.coerceAtMost(maxWidth))
+                .coerceAtMost(640.dp.coerceAtMost(maxWidth))
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(panelWidth)
+                    .fillMaxHeight()
+                    .graphicsLayer { translationX = size.width * slide.value }
+                    .clip(RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp))
+                    .background(p.bgSurface)
+                    .border(
+                        width = 1.dp,
+                        color = p.borderSubtle.copy(alpha = 0.8f),
+                        shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
+                    )
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Subtitles",
+                    color = p.textPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SubtitleStylePill(
+                        label = "Tracks",
+                        selected = !showStyleTab,
+                        onClick = { showStyleTab = false },
+                        modifier = Modifier.weight(1f).focusRequester(first),
+                    )
+                    SubtitleStylePill(
+                        label = "Style",
+                        selected = showStyleTab,
+                        onClick = { showStyleTab = true },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                if (!showStyleTab) {
+                    TrackPickerRow(
+                        label = "Off",
+                        badges = emptyList(),
+                        selected = options.none { it.selected },
+                        onClick = onDisable,
+                    )
+                    options.forEach { opt ->
+                        TrackPickerRow(
+                            label = opt.label,
+                            badges = opt.badges,
+                            selected = opt.selected,
+                            onClick = { onSelect(opt) },
+                        )
+                    }
+                } else {
+                    val previewBg = Color(style.background.bgArgb)
+                    val previewShadow = if (style.background == SubtitleBackground.SHADOW) {
+                        Shadow(color = Color.Black, offset = Offset(2f, 2f), blurRadius = 4f)
+                    } else {
+                        null
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(p.bgSurfaceAlt)
+                            .border(1.dp, p.borderSubtle.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                            .padding(horizontal = 16.dp, vertical = 18.dp),
+                    ) {
+                        Text(
+                            text = "Sample subtitle preview",
+                            textAlign = TextAlign.Center,
+                            style = TextStyle(
+                                color = Color(style.textColor.argb),
+                                fontSize = style.textSize.previewSp.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                shadow = previewShadow,
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(previewBg)
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+
+                    Text("Size", color = p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SubtitleTextSize.entries.forEach { opt ->
+                            SubtitleStylePill(
+                                label = opt.label,
+                                selected = style.textSize == opt,
+                                onClick = { onStyleChange(style.copy(textSize = opt)) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+
+                    Text("Color", color = p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SubtitleTextColor.entries.forEach { opt ->
+                            SubtitleStylePill(
+                                label = opt.label,
+                                selected = style.textColor == opt,
+                                onClick = { onStyleChange(style.copy(textColor = opt)) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+
+                    Text("Background", color = p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SubtitleBackground.entries.forEach { opt ->
+                            SubtitleStylePill(
+                                label = opt.label,
+                                selected = style.background == opt,
+                                onClick = { onStyleChange(style.copy(background = opt)) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+
+                    Text("Position", color = p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SubtitlePosition.entries.forEach { opt ->
+                            SubtitleStylePill(
+                                label = opt.label,
+                                selected = style.position == opt,
+                                onClick = { onStyleChange(style.copy(position = opt)) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(2.dp))
+                    TvSecondaryButton(
+                        label = "Reset to Default",
+                        onClick = { onStyleChange(SubtitleStylePrefs.DEFAULT) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                TvSecondaryButton("Back", onDismiss, Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
 private fun TrackPickerDialog(
     title: String,
     options: List<TrackOption>,
@@ -963,15 +1774,173 @@ private fun TrackPickerDialog(
     onDismiss: () -> Unit,
     resetLabel: String = "Off",
 ) {
-    TvSidePanel(title, onDismiss) { first ->
-        if (onDisable != null) TvActionButton(resetLabel, onDisable, first, primary = options.none { it.selected })
-        if (options.isEmpty() && onDisable == null) {
-            TvSecondaryButton("No tracks available", onDismiss, first)
+    val p = LocalTPotPalette.current
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        val first = remember { FocusRequester() }
+        val slide = remember { Animatable(1f) }
+        LaunchedEffect(Unit) {
+            requestFocusWithRetry(first)
+            slide.animateTo(0f, tween(200))
         }
-        options.forEachIndexed { i, opt ->
-            TvActionButton(opt.label, { onSelect(opt) },
-                if (i == 0 && onDisable == null) first else Modifier.fillMaxWidth(), primary = opt.selected)
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.40f)),
+        ) {
+            val panelWidth = (maxWidth * 0.50f)
+                .coerceAtLeast(420.dp.coerceAtMost(maxWidth))
+                .coerceAtMost(640.dp.coerceAtMost(maxWidth))
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(panelWidth)
+                    .fillMaxHeight()
+                    .graphicsLayer { translationX = size.width * slide.value }
+                    .clip(RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp))
+                    .background(p.bgSurface)
+                    .border(
+                        width = 1.dp,
+                        color = p.borderSubtle.copy(alpha = 0.8f),
+                        shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
+                    )
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = title,
+                    color = p.textPrimary,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                if (onDisable != null) {
+                    TrackPickerRow(
+                        label = resetLabel,
+                        badges = emptyList(),
+                        selected = options.none { it.selected },
+                        onClick = onDisable,
+                        modifier = Modifier.focusRequester(first),
+                    )
+                }
+                if (options.isEmpty() && onDisable == null) {
+                    TvSecondaryButton("No tracks available", onDismiss, Modifier.fillMaxWidth().focusRequester(first))
+                }
+                options.forEachIndexed { i, opt ->
+                    val rowModifier = if (i == 0 && onDisable == null) {
+                        Modifier.focusRequester(first)
+                    } else {
+                        Modifier
+                    }
+                    TrackPickerRow(
+                        label = opt.label,
+                        badges = opt.badges,
+                        selected = opt.selected,
+                        onClick = { onSelect(opt) },
+                        modifier = rowModifier,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                TvSecondaryButton("Back", onDismiss, Modifier.fillMaxWidth())
+            }
         }
+    }
+}
+
+private val SAFE_MIME_REGEX = Regex("""^[a-z0-9.+-]+/[a-z0-9.+-]+$""")
+
+private fun sanitizeMimeForTelemetry(rawMime: String?): String? {
+    val clean = rawMime?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT).orEmpty()
+    if (clean.isEmpty() || clean.length > 64) return null
+    return clean.takeIf { SAFE_MIME_REGEX.matches(it) }
+}
+
+private fun resolutionBucket(height: Int, rawErrorLower: String): String {
+    return when {
+        height >= 2000 -> "4k"
+        height >= 1000 -> "1080p"
+        height >= 700 -> "720p"
+        height > 0 -> "sd"
+        "3840, 2160" in rawErrorLower || "3840x2160" in rawErrorLower || "2160p" in rawErrorLower -> "4k"
+        "1920, 1080" in rawErrorLower || "1920x1080" in rawErrorLower || "1080p" in rawErrorLower -> "1080p"
+        "1280, 720" in rawErrorLower || "1280x720" in rawErrorLower || "720p" in rawErrorLower -> "720p"
+        else -> "unknown"
+    }
+}
+
+private fun buildSanitizedPlaybackMeta(
+    tracks: Tracks,
+    fallbackMime: String?,
+    error: PlaybackException?,
+    decoderFallbackEnabled: Boolean,
+): Map<String, Any?> {
+    val rawError = if (error != null) {
+        buildString {
+            append(error.message.orEmpty())
+            val causeMsg = error.cause?.message
+            if (!causeMsg.isNullOrBlank()) {
+                append(' ')
+                append(causeMsg)
+            }
+        }
+    } else {
+        ""
+    }
+    val lower = rawError.lowercase(Locale.ROOT)
+    val selectedVideoFormat = tracks.groups
+        .firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
+        ?.let { group ->
+            (0 until group.length)
+                .firstOrNull { group.isTrackSelected(it) }
+                ?.let { group.getTrackFormat(it) }
+        }
+    val safeMime = sanitizeMimeForTelemetry(selectedVideoFormat?.sampleMimeType)
+        ?: sanitizeMimeForTelemetry(fallbackMime)
+    val codecsLower = selectedVideoFormat?.codecs?.lowercase(Locale.ROOT).orEmpty()
+    val isHevc = safeMime == "video/hevc" ||
+        "hvc1" in codecsLower ||
+        "hev1" in codecsLower ||
+        "video/hevc" in lower ||
+        "hevc" in lower ||
+        "hvc1" in lower ||
+        "hev1" in lower
+
+    return buildMap {
+        if (error != null) {
+            put("error_code", error.errorCode)
+        }
+        put("decoder_fallback", decoderFallbackEnabled)
+        if (safeMime != null) {
+            put("mime", safeMime)
+        }
+        put("is_hevc", isHevc)
+        put("resolution", resolutionBucket(selectedVideoFormat?.height ?: 0, lower))
+    }
+}
+
+private fun formatPlaybackError(error: PlaybackException): String {
+    return when (error.errorCode) {
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
+            "Network error while loading the video. Check your connection and try again."
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ->
+            "The stream server returned an error. Try retrying or opening in VLC."
+        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ->
+            "Video stream not found."
+        PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE ->
+            "Seek position out of range. Try retrying from the current position."
+        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+        PlaybackException.ERROR_CODE_DECODING_FAILED,
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+        PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ->
+            "This device cannot decode the video format. Try opening in VLC."
+        else -> error.localizedMessage?.takeIf { it.isNotBlank() }
+            ?: "Playback failed (${error.errorCodeName})"
     }
 }
 
@@ -1019,7 +1988,6 @@ private fun YouTubeTimelineSeekBar(
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        // Floating YouTube-style timestamp preview pill when focused or scrubbing
         BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(28.dp)) {
             if (focused || isScrubbing) {
                 val deltaMs = currentPosMs - baselinePosMs
@@ -1043,7 +2011,7 @@ private fun YouTubeTimelineSeekBar(
                     Text(
                         text = "${formatPlayerMs(currentPosMs)}$deltaText",
                         color = Color.White,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
                         maxLines = 1,
@@ -1052,7 +2020,6 @@ private fun YouTubeTimelineSeekBar(
             }
         }
 
-        // Interactive track + buffered bar + glowing scrubber thumb
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1122,7 +2089,9 @@ private fun YouTubeTimelineSeekBar(
                             onScrubMove(next)
                             true
                         }
-                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                        KeyEvent.KEYCODE_DPAD_CENTER,
+                        KeyEvent.KEYCODE_ENTER,
+                        KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                             if (isScrubbing) {
                                 onScrubCommit(currentPosMs)
                                 true
@@ -1137,7 +2106,6 @@ private fun YouTubeTimelineSeekBar(
                 .focusable(interactionSource = interactionSource),
             contentAlignment = Alignment.CenterStart,
         ) {
-            // Base track
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1145,14 +2113,12 @@ private fun YouTubeTimelineSeekBar(
                     .clip(RoundedCornerShape(999.dp))
                     .background(Color.White.copy(alpha = 0.24f)),
             ) {
-                // Buffered track
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(bufferedFraction)
                         .fillMaxHeight()
                         .background(Color.White.copy(alpha = 0.42f)),
                 )
-                // Played / Scrubbed track
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(fraction)
@@ -1161,7 +2127,6 @@ private fun YouTubeTimelineSeekBar(
                 )
             }
 
-            // Thumb
             val thumbPx = with(density) { thumbSize.roundToPx() }
             val thumbOffsetX = ((fraction * barWidthPx) - thumbPx / 2f).toInt()
                 .coerceIn(0, (barWidthPx - thumbPx).coerceAtLeast(0))

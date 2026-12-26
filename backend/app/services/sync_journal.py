@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 import json
 import logging
 import os
+import sqlite3
 import time
 import uuid
 from typing import Any, AsyncIterator, Dict, Iterable, List, Optional, Set, Tuple
@@ -22,7 +23,7 @@ logger = logging.getLogger("sync_journal")
 
 PROTOCOL_VERSION = 2
 MAX_JOURNAL_EVENTS_PER_SCOPE = 2000
-JOURNAL_TTL_SECONDS = 3600.0  # 1h hot replay window; stale sessions reconcile via HTTP
+JOURNAL_TTL_SECONDS = 3600.0
 MAX_MSG_INDEX_PER_SCOPE = 50000
 MSG_INDEX_TTL_SECONDS = 7 * 86400.0
 MAX_DIALOG_PREVIEW_CHARS = 120
@@ -67,7 +68,6 @@ class SyncJournal:
         self.max_bytes_per_scope = max(0, int(max_bytes_per_scope))
         self._lock = asyncio.Lock()
         self._initialized_path: Optional[str] = None
-        # In-memory fast duplicate guard for `(tenant_id, account_id, event_id)`
         self._recent_event_ids: Set[str] = set()
         self._scope_event_counts: Dict[Tuple[str, str], int] = {}
         self._scope_byte_totals: Dict[Tuple[str, str], int] = {}
@@ -81,8 +81,11 @@ class SyncJournal:
     async def _connect(self) -> AsyncIterator[aiosqlite.Connection]:
         async with aiosqlite.connect(self._db_path(), timeout=10.0) as db:
             db.row_factory = aiosqlite.Row
-            await db.execute("PRAGMA synchronous=NORMAL;")
             await db.execute("PRAGMA busy_timeout=10000;")
+            try:
+                await db.execute("PRAGMA synchronous=NORMAL;")
+            except sqlite3.OperationalError as exc:
+                logger.warning("SQLite PRAGMA synchronous=NORMAL failed; continuing with default mode: %s", exc)
             yield db
 
     async def ensure_initialized(self) -> None:
@@ -113,6 +116,7 @@ class SyncJournal:
                     );
                     """
                 )
+                # migrate older journal tables in place without dropping stored history
                 cols = await (await db.execute("PRAGMA table_info(sync_event_journal);")).fetchall()
                 if "payload_bytes" not in {str(c["name"]) for c in cols}:
                     await db.execute("ALTER TABLE sync_event_journal ADD COLUMN payload_bytes INTEGER NOT NULL DEFAULT 0;")
@@ -546,7 +550,6 @@ class SyncJournal:
             ).fetchone()
             latest_seq = int(range_row["max_seq"]) if range_row and range_row["max_seq"] is not None else 0
 
-            # If client cursor precedes retained journal boundary or exceeds server epoch, require full reconciliation
             if since_seq < purged_before:
                 return {
                     "version": PROTOCOL_VERSION,
@@ -628,7 +631,6 @@ class SyncJournal:
                     """,
                     batch,
                 )
-                # Bounded LRU + TTL trim per touched scope cleanly inside TX
                 seen_scopes = {(b[0], b[1]) for b in batch}
                 now = time.time()
                 for tid, aid in seen_scopes:

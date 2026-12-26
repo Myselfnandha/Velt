@@ -65,7 +65,7 @@ class ResolvedPeer:
     canonical_peer_id: str
     marked_id: Optional[int]
     raw_id: Optional[int]
-    peer_type: str  # "saved_messages" | "user" | "group" | "channel" | "username" | "unknown"
+    peer_type: str
     is_saved_messages: bool
     account_id: Optional[int]
     tenant_id: str
@@ -142,6 +142,7 @@ def canonical_id_from_entity(entity: Any, account_id: Optional[int] = None) -> O
     if entity is None or isinstance(entity, (InputPeerEmpty,)):
         return None
 
+    # InputPeerSelf has no numeric id; substitute the authorized account id
     if isinstance(entity, InputPeerSelf):
         if account_id is None:
             return None
@@ -150,10 +151,8 @@ def canonical_id_from_entity(entity: Any, account_id: Optional[int] = None) -> O
 
     marked: Optional[int] = None
     try:
-        # Official Telethon conversion for all real TL User/Chat/Channel/Peer/InputPeer objects.
         marked = int(tg_utils.get_peer_id(entity, add_mark=True))
     except (TypeError, ValueError, KeyError):
-        # Fallback for unit-test doubles (e.g., MagicMock(spec=Channel)) whose `.id` is a real int.
         ent_id = _safe_int(getattr(entity, "id", None))
         if ent_id is not None and ent_id > 0:
             if isinstance(entity, (Channel, PeerChannel, InputPeerChannel)):
@@ -181,7 +180,6 @@ def get_cached_account_id(client: Any) -> Optional[int]:
         if val is not None and val > 0:
             return val
 
-    # Consult TelegramClientManager profile cache only if `client` matches a known slot instance.
     try:
         from app.telegram_client import TelegramClientManager
 
@@ -218,7 +216,6 @@ async def resolve_authorized_account_id(client: Any, *, allow_rpc: bool = True) 
     if client is None or not allow_rpc:
         return None
 
-    # Check non-Mock/non-broken get_me attribute.
     get_me_fn = getattr(client, "get_me", None)
     if callable(get_me_fn):
         try:
@@ -241,9 +238,7 @@ class PeerRegistry:
     def __init__(self, max_entries_per_scope: int = 20000):
         self._lock = threading.RLock()
         self._max_entries = max_entries_per_scope
-        # scope -> {canonical_peer_id: peer_type}
         self._canonical_types: Dict[Tuple[str, str], Dict[str, str]] = {}
-        # scope -> {raw_id_int: {marked_id_int, ...}}
         self._raw_to_marked: Dict[Tuple[str, str], Dict[int, Set[int]]] = {}
         self._cold_warmed_at: Dict[Tuple[str, str], float] = {}
 
@@ -264,7 +259,6 @@ class PeerRegistry:
         with self._lock:
             canon_map = self._canonical_types.setdefault(scope, {})
             if len(canon_map) >= self._max_entries and str(marked_id) not in canon_map:
-                # Drop oldest inserted keys in bounded batches
                 drop_count = max(1, self._max_entries // 10)
                 for old_k in list(canon_map.keys())[:drop_count]:
                     canon_map.pop(old_k, None)
@@ -361,8 +355,6 @@ class PeerResolver:
         aliases: List[str] = [str(marked_id)]
         if is_saved:
             aliases.append("me")
-        # Include safe non-conflicting legacy string alias ONLY when marked != raw
-        # (never emit bare raw as canonical ID; keep strictly in `aliases` metadata).
         if peer_cls is not PeerUser and str(raw_id) not in aliases:
             aliases.append(str(raw_id))
         for a in extra_aliases:
@@ -452,7 +444,6 @@ class PeerResolver:
         entity = None
         input_entity = None
 
-        # Prefer local InputPeer first; fall back to get_entity (and warm once on cold cache).
         for attempt in range(2):
             try:
                 if callable(getattr(client, "get_input_entity", None)):
@@ -472,7 +463,6 @@ class PeerResolver:
                     continue
                 raise
             except Exception:
-                # Retry get_entity with marked int before failing
                 if attempt == 0:
                     try:
                         entity = await client.get_entity(int(marked_id))
@@ -518,7 +508,6 @@ class PeerResolver:
         scope_tenant = normalize_tenant_id(tenant_id, client=client)
         acct_id = account_id if account_id is not None else await resolve_authorized_account_id(client)
 
-        # Direct TL Entity / Peer object supplied
         if not isinstance(peer_ref, (int, str)):
             info = canonical_id_from_entity(peer_ref, account_id=acct_id)
             if info is not None:
@@ -545,7 +534,6 @@ class PeerResolver:
                     m for m in self.registry.find_marked_candidates_for_raw(acct_id, tenant_id=scope_tenant, account_id=acct_id)
                     if m != self_marked
                 ]
-                # Even if a synthetic test has Channel(acct_id), `"me"` ALWAYS means self User!
                 _ = self_conflicts
             ent = None
             inp = None
@@ -568,7 +556,6 @@ class PeerResolver:
         if not raw_str:
             raise ValueError("Empty Telegram peer identifier.")
 
-        # Username or link string (non-numeric)
         numeric_val = _safe_int(raw_str)
         if numeric_val is None:
             if not _USERNAME_RE.match(raw_str) and not raw_str.lower().startswith(("https://t.me/", "http://t.me/", "t.me/")):
@@ -606,7 +593,6 @@ class PeerResolver:
                 input_entity=inp,
             )
 
-        # Case 1: Official marked Channel ID (<= -1000000000001) -> completely unambiguous
         if numeric_val < -1000000000000:
             return await self._resolve_marked_with_client(
                 client,
@@ -616,7 +602,6 @@ class PeerResolver:
                 resolve_entity=resolve_entity,
             )
 
-        # Case 2: Negative ID (-999999999999 <= val < 0) -> official PeerChat OR legacy `-<channel_id>`
         if numeric_val < 0:
             abs_raw = abs(numeric_val)
             reg_candidates = set(
@@ -651,7 +636,6 @@ class PeerResolver:
                 resolve_entity=resolve_entity,
             )
 
-        # Case 3: Positive integer (could be User, Saved Messages, or legacy bare Channel/Chat ID)
         if numeric_val <= 0:
             raise ValueError(f"Invalid peer ID: {peer_ref}")
 
@@ -662,7 +646,6 @@ class PeerResolver:
         sess_marked = {m for m, _ in sess_cands}
         combined = reg_candidates | sess_marked
 
-        # Collision detection: multiple distinct Peer types share the same positive numeric ID!
         if len(combined) > 1:
             raise AmbiguousPeerIdError(
                 f"Ambiguous peer ID {numeric_val} matches multiple entities {sorted(combined)}; "
@@ -685,9 +668,7 @@ class PeerResolver:
                 resolve_entity=resolve_entity,
             )
 
-        # Zero cached candidates: warm entity cache once if real client seems cold & unmarked channel possible
         if acct_id is not None and numeric_val == acct_id:
-            # Self ID matches User(acct_id) unambiguously unless channel conflict already detected above
             user_marked = _marked_id_from_raw(numeric_val, PeerUser)
             return await self._resolve_marked_with_client(
                 client,
@@ -702,7 +683,6 @@ class PeerResolver:
                 f"Cannot verify whether unmarked positive ID {numeric_val} is a user, group, or channel."
             )
 
-        # Compatibility probe using client.get_entity(numeric_val) WITHOUT blindly guessing `-100{val}`
         if resolve_entity and client is not None and callable(getattr(client, "get_entity", None)):
             try:
                 ent = await client.get_entity(numeric_val)
@@ -716,7 +696,6 @@ class PeerResolver:
                         entity=ent,
                         input_entity=None,
                     )
-                # Preserve direct compatibility with mocked clients (e.g. "mock_entity")
                 user_marked = _marked_id_from_raw(numeric_val, PeerUser)
                 return self._build_resolved(
                     marked_id=user_marked,
@@ -726,7 +705,6 @@ class PeerResolver:
                     input_entity=None,
                 )
             except ValueError as err:
-                # Warm dialogs once in case channel/chat was in dialogs with cold Telethon cache
                 await self._warm_cold_entity_cache(client, tenant_id=scope_tenant, account_id=acct_id)
                 warmed = set(
                     self.registry.find_marked_candidates_for_raw(numeric_val, tenant_id=scope_tenant, account_id=acct_id)
@@ -748,7 +726,6 @@ class PeerResolver:
                     f"Unmarked peer ID {numeric_val} could not be resolved unambiguously ({err})."
                 ) from err
 
-        # Offline fallback: treat positive ID as PeerUser ONLY when reject_ambiguous=False
         if reject_ambiguous:
             raise AmbiguousPeerIdError(
                 f"Cannot resolve unmarked ID {numeric_val} offline without known entity type."
@@ -799,7 +776,6 @@ class PeerResolver:
         if val < -1000000000000:
             raw_id, _ = tg_utils.resolve_id(val)
             if account_id is not None and raw_id == account_id and (not known_peers or val not in known_peers.get(raw_id, set())):
-                # Historical bug in pre-Sync-v2 stored `-100{account_id}` for Saved Messages
                 return self._build_resolved(
                     marked_id=_marked_id_from_raw(account_id, PeerUser),
                     account_id=account_id,
@@ -818,7 +794,6 @@ class PeerResolver:
             chat_marked = _marked_id_from_raw(raw_abs, PeerChat)
             neg_known = {m for m in known_for_raw if m < 0}
             if account_id is not None and raw_abs == account_id and (not neg_known or neg_known == {ch_marked}):
-                # Pre-Sync-v2 alias bug duplicated Saved Messages as `-{account_id}`
                 return self._build_resolved(
                     marked_id=_marked_id_from_raw(account_id, PeerUser),
                     account_id=account_id,
@@ -833,7 +808,6 @@ class PeerResolver:
                 return self._build_resolved(marked_id=chat_marked, account_id=account_id, tenant_id=scope_tenant)
             raise AmbiguousPeerIdError(f"Negative legacy storage key {s} is ambiguous without known dialog metadata.")
 
-        # Positive storage integer
         if account_id is not None and raw_abs == account_id and (not known_for_raw or known_for_raw == {raw_abs}):
             return self._build_resolved(
                 marked_id=_marked_id_from_raw(account_id, PeerUser),
@@ -884,12 +858,10 @@ async def authorize_account_scope(
         resolved_default = next(iter(sorted(own_active)), "default")
         return True, resolved_default, None
 
-    # Block any active sync session explicitly belonging to another tenant
     foreign_active = any(s_tid != tid and s_aid == req_acc for (s_tid, s_aid) in sessions)
     if foreign_active and req_acc not in own_active:
         return False, req_acc, "forbidden_cross_tenant_account"
 
-    # Check v3 TelegramAccount ownership table whenever DB is available
     own_db_ids: Set[str] = set()
     try:
         import uuid as _uuid_mod
@@ -952,10 +924,8 @@ async def authorize_account_scope(
                 if req_acc not in allowed:
                     return False, req_acc, "forbidden_unowned_account"
     except Exception:
-        # DB tables may not be initialized in isolated unit tests
         pass
 
-    # Also enforce ownership against active/cached Telegram accounts when present in this scope
     legacy_known_ids: Set[str] = set()
     if tid == "default":
         try:

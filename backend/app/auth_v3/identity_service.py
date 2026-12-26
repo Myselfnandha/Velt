@@ -25,11 +25,9 @@ from app.db.repositories.audit_repo import AuditRepository
 
 logger = logging.getLogger("identity_service")
 
-# Rate limiting settings
 MAX_FAILED_ATTEMPTS = int(os.getenv("MAX_FAILED_LOGIN_ATTEMPTS", "5"))
-LOCKOUT_WINDOW_SECONDS = int(os.getenv("LOGIN_LOCKOUT_WINDOW_SECS", "900"))  # 15 minutes
+LOCKOUT_WINDOW_SECONDS = int(os.getenv("LOGIN_LOCKOUT_WINDOW_SECS", "900"))
 
-# WebAuthn settings
 WEBAUTHN_RP_ID = os.getenv("WEBAUTHN_RP_ID", "localhost")
 WEBAUTHN_RP_NAME = os.getenv("WEBAUTHN_RP_NAME", "TPot.G")
 WEBAUTHN_ORIGIN = os.getenv("WEBAUTHN_ORIGIN", "http://localhost:8088")
@@ -75,9 +73,7 @@ class AuthenticationError(Exception):
 
 
 class IdentityService:
-    # Memory store for active WebAuthn challenges: {challenge_id: (challenge_bytes, expires_at)}
     _challenges: Dict[str, Tuple[bytes, float]] = {}
-    # Memory store for failed login attempts: {identifier_key: [(timestamp)]}
     _failed_attempts: Dict[str, List[float]] = {}
 
     @classmethod
@@ -95,6 +91,7 @@ class IdentityService:
     @classmethod
     def _record_failed_attempt(cls, key: str) -> None:
         now = time.time()
+        # cap in-memory tracking dict so sprayed usernames can't exhaust ram
         if len(cls._failed_attempts) >= 4096 and key not in cls._failed_attempts:
             cls._cleanup_rate_limits()
             if len(cls._failed_attempts) >= 4096:
@@ -144,7 +141,6 @@ class IdentityService:
             if cls._challenges[k][1] < now:
                 cls._challenges.pop(k, None)
 
-    # ------------------ Password Hashing ------------------
 
     @staticmethod
     def hash_password(password: str) -> str:
@@ -174,7 +170,6 @@ class IdentityService:
         hashed_codes = [hashlib.sha256(c.encode("utf-8")).hexdigest() for c in plain_codes]
         return plain_codes, hashed_codes
 
-    # ------------------ User Registration & Verification ------------------
 
     @classmethod
     async def register_user(
@@ -189,12 +184,10 @@ class IdentityService:
         user_repo = UserRepository(session)
         audit_repo = AuditRepository(session)
 
-        # Check if username already exists
         existing = await user_repo.get_by_display_name(username)
         if existing:
             raise ValueError(f"Username '{username}' is already taken.")
 
-        # Determine user role
         has_admin = await user_repo.has_admin()
         expected_token = get_or_generate_bootstrap_token()
         if bootstrap_token:
@@ -217,11 +210,11 @@ class IdentityService:
         if password:
             if len(password) < 8:
                 raise ValueError("Password must be at least 8 characters long.")
+            # pbkdf2 600k is slow by design; offload so the event loop stays responsive
             hashed_pwd = await asyncio.to_thread(cls.hash_password, password)
             cred_payload = json.dumps({"hash": hashed_pwd})
             await user_repo.add_credential(user.id, "password_hash", cred_payload)
 
-            # Generate recovery codes
             recovery_codes, hashed_codes = cls.generate_recovery_codes()
             recovery_payload = json.dumps({"codes": hashed_codes})
             await user_repo.add_credential(user.id, "recovery_codes", recovery_payload)
@@ -291,7 +284,6 @@ class IdentityService:
             )
             raise AuthenticationError("Invalid username or password.")
 
-        # Success - reset rate limit and log
         cls._reset_failed_attempts(rate_key)
         await audit_repo.log_event(
             event_type="auth.success",
@@ -303,7 +295,6 @@ class IdentityService:
 
         return user
 
-    # ------------------ WebAuthn / Passkeys ------------------
 
     @classmethod
     async def get_passkey_registration_options(
@@ -316,7 +307,6 @@ class IdentityService:
         if not user:
             raise ValueError(f"User {user_id} not found.")
 
-        # Get existing passkeys to exclude re-registration
         credentials = await user_repo.get_credentials(user.id, "passkey")
         exclude_credentials: List[PublicKeyCredentialDescriptor] = []
         for cred in credentials:
@@ -340,7 +330,6 @@ class IdentityService:
             exclude_credentials=exclude_credentials if exclude_credentials else None
         )
 
-        # Cache challenge
         cls._save_challenge(str(user.id), options.challenge)
         return json.loads(webauthn.options_to_json(options))
 
@@ -490,7 +479,6 @@ class IdentityService:
         for cred in credentials:
             try:
                 data = json.loads(cred.credential_data)
-                # Compare hex or base64url credential id
                 if data["credential_id"] == cred_id_input or bytes.fromhex(data["credential_id"]) == webauthn.base64url_to_bytes(cred_id_input):
                     target_cred = cred
                     target_data = data
@@ -519,7 +507,6 @@ class IdentityService:
 
         cls._reset_failed_attempts(rate_key)
 
-        # Update sign count
         target_data["sign_count"] = verified.new_sign_count
         target_cred.credential_data = json.dumps(target_data)
         await session.flush()

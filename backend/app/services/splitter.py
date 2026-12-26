@@ -13,7 +13,7 @@ class InsufficientDiskSpaceError(Exception):
 class SplitError(Exception):
     pass
 
-SPLIT_BUFFER_SIZE = 16 * 1024 * 1024  # 16 MB fast I/O block buffer
+SPLIT_BUFFER_SIZE = 16 * 1024 * 1024
 
 async def split_large_file(
     file_path: Path,
@@ -31,7 +31,7 @@ async def split_large_file(
     if total_size <= part_size:
         return [file_path]
 
-    # Pre-check disk space
+    # leave 200mb headroom so splitting doesn't fill the partition mid-write
     stat = shutil.disk_usage(file_path.parent)
     required_space = total_size + (200 * 1024 * 1024)
     if stat.free < required_space:

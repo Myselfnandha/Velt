@@ -41,7 +41,6 @@ class AppUser(Base):
         nullable=False
     )
 
-    # Relationships
     credentials: Mapped[List["LoginCredential"]] = relationship(
         "LoginCredential", back_populates="user", cascade="all, delete-orphan"
     )
@@ -70,7 +69,7 @@ class LoginCredential(Base):
         nullable=False,
         index=True
     )
-    credential_type: Mapped[str] = mapped_column(String(50), nullable=False)  # 'passkey', 'password_hash', 'recovery_code'
+    credential_type: Mapped[str] = mapped_column(String(50), nullable=False)
     credential_data: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

@@ -15,6 +15,7 @@ from app.services.stream_cache import stream_cache_service
 from telethon.tl.types import Document
 
 
+# verify exact byte-for-byte delivery across chunk boundaries with no silent drops
 @pytest.mark.asyncio
 async def test_stream_engine_full_delivery_without_data_loss():
     """
@@ -27,7 +28,7 @@ async def test_stream_engine_full_delivery_without_data_loss():
     chunk_size = 1024 * 1024
     total_chunks = 2
     length = total_chunks * chunk_size
-    file_size = 20 * 1024 * 1024  # 20MB file, streaming first 2MB
+    file_size = 20 * 1024 * 1024
 
     stream_buffer.clear()
     stream_cache_service.clear_cache()
@@ -297,7 +298,7 @@ async def test_rust_multi_tenant_disabled_skips_rust_for_non_default_tenant():
             start=0,
             length=1024 * 1024,
             file_size=4 * 1024 * 1024,
-            is_media_player=True,
+            is_media_player=False,
             clean_name="mt.mp4",
             message=fake_msg,
             tenant_id="tenant-uuid-123",
@@ -308,28 +309,73 @@ async def test_rust_multi_tenant_disabled_skips_rust_for_non_default_tenant():
         assert len(out) == 1024 * 1024
         assert out[:16] == b"M" * 16
 
-        mock_rust_healthy.assert_not_called()
-        mock_rust_stream.assert_not_called()
-        mock_rust_cancel.assert_not_called()
+
+@pytest.mark.asyncio
+async def test_rust_multi_tenant_disabled_vlc_fails_closed():
+    import app.config as app_config
+    from app.services.stream_engine import RustOnlyPlaybackError
+
+    stream_buffer.clear()
+    stream_cache_service.clear_cache()
+
+    fake_doc = Document(
+        id=9923,
+        access_hash=112233,
+        file_reference=b"ref_mt_vlc",
+        date=None,
+        mime_type="video/mp4",
+        size=4 * 1024 * 1024,
+        dc_id=5,
+        thumbs=None,
+        video_thumbs=None,
+        attributes=[],
+    )
+    fake_msg = MagicMock(
+        media=fake_doc,
+        file=MagicMock(size=4 * 1024 * 1024, name="mt_vlc.mp4", mime_type="video/mp4"),
+        date=None,
+    )
+    mock_client = MagicMock(loop=asyncio.get_running_loop())
+    mock_client.session = MagicMock(dc_id=5)
+    mock_client._call = AsyncMock(side_effect=AssertionError("Telethon MUST NOT be called for VLC when rust_allowed=False"))
+
+    engine = StreamEngine()
+    with patch.object(app_config, "RUST_MULTI_TENANT_ENABLED", False), \
+         patch("app.services.rust_bridge.rust_bridge.is_healthy", AsyncMock(return_value=True)), \
+         patch("app.services.rust_bridge.rust_bridge.stream_chunk", AsyncMock(side_effect=AssertionError("Rust must not be called when disabled for tenant"))), \
+         patch("app.services.rust_bridge.rust_bridge.cancel_session", AsyncMock(return_value=True)), \
+         patch("app.telegram.turbo_pool.turbo_pool_manager.get_pool", AsyncMock(return_value=MagicMock(workers={}))):
+        with pytest.raises(RustOnlyPlaybackError, match="rust core disabled for tenant"):
+            async for _ in engine.stream_media(
+                client=mock_client,
+                chat_id="12345",
+                message_id=9923,
+                start=0,
+                length=512 * 1024,
+                file_size=4 * 1024 * 1024,
+                is_media_player=True,
+                clean_name="mt_vlc.mp4",
+                message=fake_msg,
+                tenant_id="tenant-uuid-123",
+                session_id="sess-mt-vlc-1",
+            ):
+                pass
+        mock_client._call.assert_not_called()
 
 
 def test_rust_session_id_isolates_restart_media_and_abort():
     engine1 = StreamEngine()
-    engine2 = StreamEngine()  # Simulates Python backend restart while tg-rust-core stays alive
+    engine2 = StreamEngine()
 
     s1_a = engine1._rust_session_id("sess_vlc", "-1006161427514", 15855)
     s1_a_same = engine1._rust_session_id("sess_vlc", "6161427514", 15855)
     s1_b = engine1._rust_session_id("sess_vlc", "6161427514", 15856)
     s2_a = engine2._rust_session_id("sess_vlc", "6161427514", 15855)
 
-    # Same active media & process shares identical Rust session_id (parallel chunks allowed)
     assert s1_a == s1_a_same
-    # Different message on same player session gets distinct Rust session_id
     assert s1_a != s1_b
-    # Restarted Python process gets distinct epoch so stale Rust generation never causes 409
     assert s1_a != s2_a
 
-    # Aborting a message stream bumps Rust media epoch so restarted stream starts clean
     engine1.advance_seek_generation("6161427514", 15855, 1024 * 1024, session_id="sess_vlc")
     assert engine1.get_seek_generation("6161427514", 15855, session_id="sess_vlc") == 1
     engine1.abort_message_stream("6161427514", 15855)
@@ -386,7 +432,9 @@ async def test_rust_409_does_not_fallback_to_telethon_python():
          patch("app.services.rust_bridge.rust_bridge.stream_chunk", side_effect=fake_stream_chunk), \
          patch("app.services.rust_bridge.rust_bridge.cancel_session", AsyncMock(return_value=True)), \
          patch("app.services.stream_engine.sender_pool.borrow") as mock_borrow, \
-         patch("app.telegram.turbo_pool.turbo_pool_manager.get_pool", AsyncMock(return_value=MagicMock(workers={}))):
+         patch("app.telegram.turbo_pool.turbo_pool_manager.get_pool", AsyncMock(return_value=MagicMock(workers={}))), \
+         patch("app.telegram_client.TelegramClientManager.get_active_streaming_clients", AsyncMock(return_value=[mock_client])), \
+         patch("app.telegram_client.TelegramClientManager.get_relay_channel_id", return_value=None):
         mock_borrow.return_value.__aenter__ = AsyncMock(return_value=MagicMock())
         mock_borrow.return_value.__aexit__ = AsyncMock(return_value=None)
 
@@ -409,3 +457,153 @@ async def test_rust_409_does_not_fallback_to_telethon_python():
     assert rust_bridge.python_fallback_chunks == prev_fb
     assert len(rust_calls) >= 1
     assert all(s.startswith("sess_409:") and ":6161427514:9933" in s for s in rust_calls)
+
+
+# a 409 conflict from rust must be caught cleanly instead of spamming asyncio task warnings
+@pytest.mark.asyncio
+async def test_rust_409_no_unretrieved_future_exception():
+    import gc
+    from app.services.rust_bridge import RustStreamCancelledError
+
+    loop = asyncio.get_running_loop()
+    prev_handler = loop.get_exception_handler()
+    loop_errors = []
+
+    def _capture_handler(_loop, context):
+        loop_errors.append(context)
+
+    loop.set_exception_handler(_capture_handler)
+    try:
+        fake_doc = Document(
+            id=9934,
+            access_hash=445567,
+            file_reference=b"ref_409_gc",
+            date=None,
+            mime_type="video/mp4",
+            size=2 * 1024 * 1024,
+            dc_id=4,
+            thumbs=None,
+            video_thumbs=None,
+            attributes=[],
+        )
+        fake_msg = MagicMock(
+            media=fake_doc,
+            file=MagicMock(size=2 * 1024 * 1024, name="test409_gc.mp4", mime_type="video/mp4"),
+            date=None,
+        )
+        mock_client = MagicMock(loop=loop)
+        mock_client.session = MagicMock(dc_id=4)
+
+        async def fake_stream_chunk(**kwargs):
+            await asyncio.sleep(0.01)
+            raise RustStreamCancelledError("Stream request superseded")
+
+        engine = StreamEngine()
+        with patch("app.services.rust_bridge.rust_bridge.is_healthy", AsyncMock(return_value=True)), \
+             patch("app.services.rust_bridge.rust_bridge.is_dc_authed", return_value=True), \
+             patch("app.services.rust_bridge.rust_bridge.stream_chunk", side_effect=fake_stream_chunk), \
+             patch("app.services.rust_bridge.rust_bridge.cancel_session", AsyncMock(return_value=True)), \
+             patch("app.services.stream_engine.sender_pool.borrow") as mock_borrow, \
+             patch("app.telegram.turbo_pool.turbo_pool_manager.get_pool", AsyncMock(return_value=MagicMock(workers={}))), \
+             patch("app.telegram_client.TelegramClientManager.get_active_streaming_clients", AsyncMock(return_value=[mock_client])):
+            mock_borrow.return_value.__aenter__ = AsyncMock(return_value=MagicMock())
+            mock_borrow.return_value.__aexit__ = AsyncMock(return_value=None)
+
+            with pytest.raises((asyncio.CancelledError, ConnectionResetError)):
+                async for _ in engine.stream_media(
+                    client=mock_client,
+                    chat_id="6161427514",
+                    message_id=9934,
+                    start=0,
+                    length=1024 * 1024,
+                    file_size=2 * 1024 * 1024,
+                    is_media_player=True,
+                    clean_name="test409_gc.mp4",
+                    message=fake_msg,
+                    session_id="sess_409_gc",
+                ):
+                    pass
+
+        await asyncio.sleep(0.05)
+        gc.collect()
+        await asyncio.sleep(0)
+
+        unretrieved = [
+            ctx for ctx in loop_errors
+            if "never retrieved" in str(ctx.get("message", ""))
+            or isinstance(ctx.get("exception"), RustStreamCancelledError)
+        ]
+        assert unretrieved == [], f"Unexpected unretrieved loop errors: {unretrieved}"
+    finally:
+        loop.set_exception_handler(prev_handler)
+
+
+@pytest.mark.asyncio
+async def test_permanent_chunk_failure_aborts_instead_of_emitting_empty_gap():
+    chunk_size = 512 * 1024
+    file_size = 3 * chunk_size
+    fake_doc = Document(
+        id=9935,
+        access_hash=445568,
+        file_reference=b"ref_gap",
+        date=None,
+        mime_type="video/x-matroska",
+        size=file_size,
+        dc_id=4,
+        thumbs=None,
+        video_thumbs=None,
+        attributes=[],
+    )
+    fake_msg = MagicMock(
+        media=fake_doc,
+        file=MagicMock(size=file_size, name="test_gap.mkv", mime_type="video/x-matroska"),
+        date=None,
+    )
+    mock_client = MagicMock(loop=asyncio.get_running_loop())
+    mock_client.session = MagicMock(dc_id=4)
+
+    async def mock_call(s, req, flood_sleep_threshold=0):
+        offset = getattr(req, "offset", 0)
+        limit = getattr(req, "limit", chunk_size)
+        if offset == chunk_size:
+            raise RuntimeError("Simulated permanent chunk failure")
+        res = MagicMock()
+        marker = b"A" if offset < chunk_size else b"C"
+        res.bytes = marker * limit
+        return res
+
+    mock_client._call = mock_call
+
+    engine = StreamEngine()
+    received = bytearray()
+
+    _orig_sleep = asyncio.sleep
+
+    async def _fast_sleep(_delay):
+        await _orig_sleep(0)
+
+    with patch("app.services.rust_bridge.rust_bridge.is_healthy", AsyncMock(return_value=False)), \
+         patch("app.services.stream_engine.sender_pool.borrow") as mock_borrow, \
+         patch("app.telegram.turbo_pool.turbo_pool_manager.get_pool", AsyncMock(return_value=MagicMock(workers={}))), \
+         patch("app.telegram_client.TelegramClientManager.get_active_streaming_clients", AsyncMock(return_value=[mock_client])), \
+         patch("app.services.stream_engine.asyncio.sleep", side_effect=_fast_sleep):
+        mock_borrow.return_value.__aenter__ = AsyncMock(return_value=MagicMock())
+        mock_borrow.return_value.__aexit__ = AsyncMock(return_value=None)
+
+        with pytest.raises((RuntimeError, ConnectionResetError)):
+            async for chunk in engine.stream_media(
+                client=mock_client,
+                chat_id="6161427514",
+                message_id=9935,
+                start=0,
+                length=file_size,
+                file_size=file_size,
+                is_media_player=True,
+                clean_name="test_gap.mkv",
+                message=fake_msg,
+                session_id="sess_gap",
+            ):
+                received.extend(chunk)
+
+    assert b"C" not in received, "Chunk 2 bytes must never be shifted into chunk 1's offset after chunk 1 fails"
+    assert len(received) < file_size

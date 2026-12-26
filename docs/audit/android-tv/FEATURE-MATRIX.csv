@@ -1,0 +1,17 @@
+Feature,Purpose,UI,Backend,Navigation,Status,Problems,Priority,Recommendation
+"Auth (QR, Phone/OTP, 2FA)",Telegram login,Complete,Complete,D-pad OK,Working,Error message hidden on GateState.Error,P1,Fix errorMsg propagation
+API Credentials Setup,Telegram API ID/Hash,Complete,Complete,D-pad OK,Working,Manual typing on TV remote,P2,Add QR/LAN helper
+Multi-account Switching,Manage 4 slots,Partial,Complete,N/A,Partial,Add account disabled; DB not isolated,P2,Wire slot login + isolate DB
+Cinema Library & Dock,Browse videos by chat,Complete,Complete,D-pad OK,Working,Bypasses VM; duplicate getDialogs,P1,Centralize in VM
+Forum Topic Selector,Browse supergroup topics,Complete,Complete,D-pad OK,Working,Offscreen selection fallback fragile,P2,Deterministic scroll+focus
+Search & Sort,Filter files by name/size/date,Complete,Local,D-pad OK,Working,Local filter only (no server search),P2,Add server-side search later
+Detail Hero Overlay,Preview & play media,Complete,Complete,Back OK,Working,Hardcoded colors/mpvNova; no focus restore,P1,Tokenize + restoreMediaFocus
+In-app libmpv Player,MKV/ASS/HW+ playback,Complete,Complete,D-pad OK,Working,tls-verify=no; no AudioFocus/MediaSession,P1,Fix TLS + AudioFocus
+In-app ExoPlayer (Media3),Adaptive/HW playback,Complete,Complete,D-pad OK,Working,TvPlayerScreen lacks decoderFallback,P2,Enable fallback + unify policy
+External Player Handoff,Launch VLC/MX/mpvNova,Complete,Complete,OK,Partial,TV hardcodes VLC; chooser leaks token,P2,Honor installed players + scope token
+Continue Watching,Resume video position,Complete,Complete,D-pad OK,Partial,Inconsistent 90%/95%/never clear,P2,Shared PlaybackProgressPolicy
+Settings (Playback/Theme/System),Configure TV app,Complete,Partial,Drawer OK,Partial,Theme persists on focus; stubbed rows,P1,Commit on OK + wire telemetry
+OTA Auto-Update & Installer,Self-update signed APK,Complete,GitHub HTTPS,D-pad OK,Working,Download cancels if leaving Settings,P2,Hoist download scope
+Sniffer / Watchlist,Auto-track series,Unreachable,Worker+DB,N/A,Partial,Nested SQLite rollback bug,P1,Fix transaction bug
+Chats Messaging UI,Full Telegram chats,Unreachable,Complete,N/A,Dead on TV,Not mounted in 2-tab nav (good for TV),P3,Archive/remove from TV build
+Rust /v1/telemetry,Diagnostics endpoint,Hardcoded '—',Complete,N/A,Backend-only,Not wired to Settings UI,P4,Wire into Settings → System

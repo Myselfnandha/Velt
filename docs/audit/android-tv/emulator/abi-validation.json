@@ -1,0 +1,94 @@
+[
+  {
+    "apk": "android/app/build/outputs/apk/tv/release/app-tv-x86_64-release.apk",
+    "size_bytes": 18368950,
+    "valid": true,
+    "abis": {
+      "x86_64": {
+        "lib_count": 13,
+        "has_rust_core": true,
+        "missing_required": [],
+        "elf_errors": []
+      }
+    },
+    "errors": []
+  },
+  {
+    "apk": "android/app/build/outputs/apk/tv/release/app-tv-universal-release.apk",
+    "size_bytes": 53617496,
+    "valid": false,
+    "abis": {
+      "arm64-v8a": {
+        "lib_count": 13,
+        "has_rust_core": true,
+        "missing_required": [],
+        "elf_errors": []
+      },
+      "armeabi-v7a": {
+        "lib_count": 12,
+        "has_rust_core": false,
+        "missing_required": [
+          "libtg_core.so"
+        ],
+        "elf_errors": []
+      },
+      "x86": {
+        "lib_count": 12,
+        "has_rust_core": false,
+        "missing_required": [
+          "libtg_core.so"
+        ],
+        "elf_errors": []
+      },
+      "x86_64": {
+        "lib_count": 13,
+        "has_rust_core": true,
+        "missing_required": [],
+        "elf_errors": []
+      }
+    },
+    "errors": [
+      "armeabi-v7a: missing required library/libraries: libtg_core.so",
+      "x86: missing required library/libraries: libtg_core.so"
+    ]
+  },
+  {
+    "apk": "android/app/build/outputs/apk/tv/debug/app-tv-debug.apk",
+    "size_bytes": 92806708,
+    "valid": false,
+    "abis": {
+      "arm64-v8a": {
+        "lib_count": 13,
+        "has_rust_core": true,
+        "missing_required": [],
+        "elf_errors": []
+      },
+      "armeabi-v7a": {
+        "lib_count": 12,
+        "has_rust_core": false,
+        "missing_required": [
+          "libtg_core.so"
+        ],
+        "elf_errors": []
+      },
+      "x86": {
+        "lib_count": 12,
+        "has_rust_core": false,
+        "missing_required": [
+          "libtg_core.so"
+        ],
+        "elf_errors": []
+      },
+      "x86_64": {
+        "lib_count": 13,
+        "has_rust_core": true,
+        "missing_required": [],
+        "elf_errors": []
+      }
+    },
+    "errors": [
+      "armeabi-v7a: missing required library/libraries: libtg_core.so",
+      "x86: missing required library/libraries: libtg_core.so"
+    ]
+  }
+]

@@ -22,7 +22,6 @@ from app.services.uploader import UploadCooldownError
 
 
 def test_session_exclusions_in_backups_logs_and_diagnostics(tmp_path):
-    # 1. FolderWatcher exclusion
     assert _is_excluded_session_or_secret("tg_suite_user_session.session") is True
     assert _is_excluded_session_or_secret("tg_suite_user_session.session-wal") is True
     assert _is_excluded_session_or_secret("tg_suite_user_session.session-shm") is True
@@ -30,7 +29,6 @@ def test_session_exclusions_in_backups_logs_and_diagnostics(tmp_path):
     assert _is_excluded_session_or_secret("rust_session_tenant_1.db-wal") is True
     assert _is_excluded_session_or_secret("movie.mkv") is False
 
-    # 2. Online backup/rollback refuses session files
     sess_file = tmp_path / "tg_suite_user_session.session"
     sess_file.write_bytes(b"sqlite")
     with pytest.raises(ValueError):
@@ -44,7 +42,6 @@ def test_session_exclusions_in_backups_logs_and_diagnostics(tmp_path):
     with pytest.raises(ValueError):
         rollback_from_backup(tmp_path / "target.db", sess_file)
 
-    # 3. Log sanitization redacts session_string / TG_SESSION_STRING / auth_key
     flt = SensitiveDataFilter()
     rec = logging.LogRecord(
         name="test",
@@ -61,7 +58,6 @@ def test_session_exclusions_in_backups_logs_and_diagnostics(tmp_path):
     assert "deadbeef" not in rec.msg
     assert "[REDACTED]" in rec.msg
 
-    # 4. PlaybackDiagnosticsRecorder strips session fields
     diag = PlaybackDiagnosticsRecorder()
     diag.record(
         chat_id=-100123456,
@@ -120,7 +116,6 @@ async def test_queue_manager_cooldown_pauses_affected_and_allows_other_work(tmp_
         assert f1.exists(), "Temp file must NOT be deleted when rescheduled for cooldown"
         assert "t2" in completed, "Other eligible work must continue while t1 is cooling down"
 
-        # Manual start/resume must NOT bypass active cooldown
         assert await qm.start_task_now("t1") is False
         assert item1.status == UploadStatus.SCHEDULED
         item1.status = UploadStatus.PAUSED

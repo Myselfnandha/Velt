@@ -10,13 +10,11 @@ import asyncio
 from pathlib import Path
 from dotenv import load_dotenv
 
-# Setup paths
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 ROOT_DIR = BACKEND_DIR.parent
 SESSION_DIR = BACKEND_DIR / "sessions"
 SESSION_DIR.mkdir(parents=True, exist_ok=True)
 
-# Load env
 load_dotenv(BACKEND_DIR / ".env")
 load_dotenv(ROOT_DIR / ".env")
 
@@ -143,7 +141,6 @@ async def main():
     print("=" * 65)
     print("\nYou can now start the application by running: python backend/run.py\n")
 
-    # Secure session permissions
     if session_full_path.exists():
         try:
             os.chmod(session_full_path, 0o600)
@@ -151,7 +148,6 @@ async def main():
         except Exception:
             pass
 
-    # Sync .env
     env_path = BACKEND_DIR / ".env"
     if not env_path.exists():
         env_path = ROOT_DIR / ".env"

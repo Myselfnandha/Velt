@@ -2,7 +2,7 @@ use base64::engine::general_purpose::URL_SAFE;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use grammers_client::Client;
-use grammers_mtsender::SenderPool;
+use grammers_mtsender::{SenderPool, SenderPoolHandle};
 use grammers_session::storages::SqliteSession;
 use grammers_session::types::DcOption;
 use grammers_session::Session;
@@ -20,6 +20,7 @@ pub struct TelethonSessionInfo {
 }
 
 pub fn decode_telethon_string_session(raw: &str) -> Result<TelethonSessionInfo, String> {
+    // supports both ipv4 (263b) and ipv6 (275b) telethon v1 string sessions
     let clean = raw.trim().trim_matches('"').trim_matches('\'').trim();
     if clean.is_empty() {
         return Err("Empty session string".to_string());
@@ -87,6 +88,7 @@ fn fnv1a_32(input: &str) -> u32 {
 }
 
 pub fn sanitize_tenant_component(raw: &str) -> String {
+    // hash unsanitized names so distinct tenants with special chars can't collide on disk
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed == "default" || trimmed == "None" {
         return "default".to_string();
@@ -288,29 +290,58 @@ pub async fn create_dual_lane_clients_with_runner_scoped(
     api_id: i32,
     account_idx: usize,
     tenant_id: &str,
-) -> Result<(Client, AbortHandle, Client, AbortHandle), String> {
+) -> Result<
+    (
+        Client,
+        SenderPoolHandle,
+        AbortHandle,
+        Client,
+        SenderPoolHandle,
+        AbortHandle,
+    ),
+    String,
+> {
     let (session, _) = open_seeded_scoped_session(session_str, account_idx, tenant_id).await?;
     let bulk_pool = SenderPool::new(Arc::clone(&session), api_id);
     let bulk_handle = bulk_pool.handle;
+    let bulk_thin = bulk_handle.thin.clone();
     let bulk_join = tokio::spawn(bulk_pool.runner.run());
 
     let express_pool = SenderPool::new(session, api_id);
     let express_handle = express_pool.handle;
+    let express_thin = express_handle.thin.clone();
     let express_join = tokio::spawn(express_pool.runner.run());
 
     Ok((
         Client::new(bulk_handle),
+        bulk_thin,
         bulk_join.abort_handle(),
         Client::new(express_handle),
+        express_thin,
         express_join.abort_handle(),
     ))
 }
 
 struct ScopedClientEntry {
     client: Client,
+    pool_handle: Option<SenderPoolHandle>,
     runner_abort: Option<AbortHandle>,
     express_client: Option<Client>,
+    express_pool_handle: Option<SenderPoolHandle>,
     express_runner_abort: Option<AbortHandle>,
+}
+
+const RUNNER_REPLACE_GRACE_MS: u64 = 2000;
+
+fn schedule_graceful_runner_abort(abort_h: AbortHandle) {
+    // give in-flight rpcs a short grace window before aborting the replaced runner
+    if abort_h.is_finished() {
+        return;
+    }
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(RUNNER_REPLACE_GRACE_MS)).await;
+        abort_h.abort();
+    });
 }
 
 #[derive(Default, Clone)]
@@ -349,28 +380,33 @@ impl MultiAccountSessionPool {
             (t.clone(), index),
             ScopedClientEntry {
                 client,
+                pool_handle: None,
                 runner_abort: Some(runner_abort),
                 express_client: None,
+                express_pool_handle: None,
                 express_runner_abort: None,
             },
         ) {
             if let Some(abort_h) = old.runner_abort {
-                abort_h.abort();
+                schedule_graceful_runner_abort(abort_h);
             }
             if let Some(abort_h) = old.express_runner_abort {
-                abort_h.abort();
+                schedule_graceful_runner_abort(abort_h);
             }
         }
         map.keys().filter(|(k, _)| k == &t).count()
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn set_scoped_dual_clients_with_runner(
         &self,
         tenant_id: &str,
         index: usize,
         bulk_client: Client,
+        bulk_handle: SenderPoolHandle,
         bulk_abort: AbortHandle,
         express_client: Client,
+        express_handle: SenderPoolHandle,
         express_abort: AbortHandle,
     ) -> usize {
         let mut map = self.clients.write().await;
@@ -379,16 +415,18 @@ impl MultiAccountSessionPool {
             (t.clone(), index),
             ScopedClientEntry {
                 client: bulk_client,
+                pool_handle: Some(bulk_handle),
                 runner_abort: Some(bulk_abort),
                 express_client: Some(express_client),
+                express_pool_handle: Some(express_handle),
                 express_runner_abort: Some(express_abort),
             },
         ) {
             if let Some(abort_h) = old.runner_abort {
-                abort_h.abort();
+                schedule_graceful_runner_abort(abort_h);
             }
             if let Some(abort_h) = old.express_runner_abort {
-                abort_h.abort();
+                schedule_graceful_runner_abort(abort_h);
             }
         }
         map.keys().filter(|(k, _)| k == &t).count()
@@ -427,8 +465,10 @@ impl MultiAccountSessionPool {
             (t.clone(), next_idx),
             ScopedClientEntry {
                 client,
+                pool_handle: None,
                 runner_abort: None,
                 express_client: None,
+                express_pool_handle: None,
                 express_runner_abort: None,
             },
         );
@@ -442,16 +482,18 @@ impl MultiAccountSessionPool {
             (t.clone(), index),
             ScopedClientEntry {
                 client,
+                pool_handle: None,
                 runner_abort: None,
                 express_client: None,
+                express_pool_handle: None,
                 express_runner_abort: None,
             },
         ) {
             if let Some(abort_h) = old.runner_abort {
-                abort_h.abort();
+                schedule_graceful_runner_abort(abort_h);
             }
             if let Some(abort_h) = old.express_runner_abort {
-                abort_h.abort();
+                schedule_graceful_runner_abort(abort_h);
             }
         }
         map.keys().filter(|(k, _)| k == &t).count()
@@ -469,15 +511,71 @@ impl MultiAccountSessionPool {
         index: usize,
         is_express: bool,
     ) -> Option<Client> {
+        self.get_scoped_lane_client_and_handle(tenant_id, index, is_express)
+            .await
+            .map(|(c, _)| c)
+    }
+
+    pub async fn get_scoped_lane_client_and_handle(
+        &self,
+        tenant_id: &str,
+        index: usize,
+        is_express: bool,
+    ) -> Option<(Client, Option<SenderPoolHandle>)> {
         let map = self.clients.read().await;
         let t = sanitize_tenant_component(tenant_id);
         map.get(&(t, index)).map(|e| {
             if is_express {
-                e.express_client.clone().unwrap_or_else(|| e.client.clone())
+                if let Some(ref ec) = e.express_client {
+                    (ec.clone(), e.express_pool_handle.clone())
+                } else {
+                    (e.client.clone(), e.pool_handle.clone())
+                }
             } else {
-                e.client.clone()
+                (e.client.clone(), e.pool_handle.clone())
             }
         })
+    }
+
+    pub async fn is_runner_alive(&self, tenant_id: &str, index: usize, is_express: bool) -> bool {
+        let map = self.clients.read().await;
+        let t = sanitize_tenant_component(tenant_id);
+        let Some(entry) = map.get(&(t, index)) else {
+            return false;
+        };
+        let abort_opt = if is_express && entry.express_client.is_some() {
+            entry.express_runner_abort.as_ref()
+        } else {
+            entry.runner_abort.as_ref()
+        };
+        match abort_opt {
+            Some(abort_h) => !abort_h.is_finished(),
+            None => true,
+        }
+    }
+
+    #[allow(dead_code)]
+    pub async fn disconnect_dc_scoped(
+        &self,
+        tenant_id: &str,
+        index: usize,
+        dc_id: i32,
+        is_express: bool,
+    ) -> bool {
+        let map = self.clients.read().await;
+        let t = sanitize_tenant_component(tenant_id);
+        let Some(entry) = map.get(&(t, index)) else {
+            return false;
+        };
+        let handle_opt = if is_express && entry.express_pool_handle.is_some() {
+            entry.express_pool_handle.as_ref()
+        } else {
+            entry.pool_handle.as_ref()
+        };
+        match handle_opt {
+            Some(h) => h.disconnect_from_dc(dc_id),
+            None => false,
+        }
     }
 
     pub async fn scoped_count(&self, tenant_id: &str) -> usize {

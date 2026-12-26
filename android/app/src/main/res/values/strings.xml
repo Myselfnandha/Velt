@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Velt</string>
-    <string name="share_to_telegram">Upload to Velt</string>
+    <string name="app_name">TPot.G</string>
+    <string name="share_to_telegram">Upload to TPot.G</string>
 
     <!-- Bottom Navigation -->
     <string name="nav_cinema">Cinema</string>
@@ -23,7 +23,7 @@
     <string name="notif_stream_body">Local HTTP Range server running for external player</string>
     <string name="notif_action_stop">Stop</string>
     <string name="notif_download_title">Downloading %1$s</string>
-    <string name="notif_download_complete">Saved %1$s to Downloads/Velt</string>
+    <string name="notif_download_complete">Saved %1$s to Downloads/TPot.G</string>
     <string name="notif_download_failed">Download failed: %1$s</string>
     <string name="notif_upload_title">Uploading %1$s</string>
     <string name="notif_upload_complete">Uploaded %1$s</string>

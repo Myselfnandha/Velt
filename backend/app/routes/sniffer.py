@@ -33,6 +33,7 @@ async def _scan_single_chat(client, channel_ref: str, scan_limit: int) -> int:
     entity = await client.get_entity(entity_id)
     messages = await client.get_messages(entity, limit=scan_limit)
     processed = 0
+    # replay oldest-first and force flush so quality dedupe sees the full batch
     for m in reversed(messages):
         if m.media and hasattr(m, "file") and m.file:
             class EventWrapper:

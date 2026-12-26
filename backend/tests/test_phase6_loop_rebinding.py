@@ -5,7 +5,6 @@ from app.telegram_client import TelegramClientManager
 
 @pytest.mark.asyncio
 async def test_event_loop_rebinding_primary():
-    # Simulate a client initialized on loop 1
     loop1 = asyncio.get_running_loop()
     mock_client1 = MagicMock()
     mock_client1.loop = loop1
@@ -14,10 +13,8 @@ async def test_event_loop_rebinding_primary():
     TelegramClientManager._client = mock_client1
     TelegramClientManager._is_ready = True
 
-    # Same loop: returns existing client
     assert TelegramClientManager._client.loop is loop1
 
-    # Now create a different mock loop
     loop2 = MagicMock()
     mock_client2 = MagicMock()
     mock_client2.loop = loop2
@@ -25,8 +22,6 @@ async def test_event_loop_rebinding_primary():
 
     TelegramClientManager._client = mock_client2
 
-    # In our current loop (loop1), loop2 does not match loop1
-    # Calling get_client logic must detect loop mismatch and clear stale client
     with patch("app.telegram_client.TelegramClient") as MockTelethon:
         mock_instance = MagicMock()
         mock_instance.loop = loop1

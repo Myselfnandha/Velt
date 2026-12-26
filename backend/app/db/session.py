@@ -14,7 +14,6 @@ from app.config import DATA_DIR
 
 logger = logging.getLogger("db_session")
 
-# Default database URL: External PostgreSQL via DATABASE_URL or SQLite fallback
 DEFAULT_SQLITE_PATH = DATA_DIR / "tg_power_suite_v3.db"
 DEFAULT_DB_URL = f"sqlite+aiosqlite:///{DEFAULT_SQLITE_PATH}"
 
@@ -33,6 +32,7 @@ def normalize_database_url(url: str) -> str:
     elif clean.startswith("postgresql://") and not clean.startswith("postgresql+"):
         clean = clean.replace("postgresql://", "postgresql+asyncpg://", 1)
 
+    # asyncpg rejects psycopg-style query params like sslmode/channel_binding
     if clean.startswith("postgresql+asyncpg://"):
         parsed = urllib.parse.urlsplit(clean)
         query_params = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
@@ -88,10 +88,10 @@ def get_engine() -> AsyncEngine:
         _engine = create_async_engine(DATABASE_URL, **engine_kwargs)
 
         if is_sqlite:
-            # Enable SQLite foreign key constraints
             @event.listens_for(_engine.sync_engine, "connect")
             def set_sqlite_pragma(dbapi_connection, connection_record):
                 cursor = dbapi_connection.cursor()
+                # wal + busy_timeout keep concurrent reader/writer tasks from hitting SQLITE_BUSY
                 cursor.execute("PRAGMA foreign_keys=ON;")
                 cursor.execute("PRAGMA journal_mode=WAL;")
                 cursor.execute("PRAGMA synchronous=NORMAL;")

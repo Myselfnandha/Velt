@@ -113,10 +113,10 @@ async def send_download_to_telegram(
         raise HTTPException(status_code=400, detail="File is not yet downloaded completely.")
 
     clean_chat_id = chat_id.strip() if chat_id else "me"
+    # guard against signed 64-bit overflow or zero chat ids
     if clean_chat_id.isdigit() or (clean_chat_id.startswith("-") and clean_chat_id[1:].isdigit()):
         try:
             chat_id_int = int(clean_chat_id)
-            # Validate against zero and extreme values (Telegram uses int64)
             if chat_id_int == 0 or abs(chat_id_int) > 9223372036854775807:
                 raise ValueError("Invalid chat ID")
             clean_chat_id = chat_id_int

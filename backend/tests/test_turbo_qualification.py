@@ -24,7 +24,6 @@ async def test_turbo_mode_worker_limits():
     user_id = uuid.uuid4()
     pool = UserTurboPool(user_id)
 
-    # Mock 3 workers
     worker1 = AccountWorker(account_id=uuid.uuid4(), telegram_user_id=101, role="primary", client=MagicMock(), is_eligible=True)
     worker2 = AccountWorker(account_id=uuid.uuid4(), telegram_user_id=102, role="secondary", client=MagicMock(), is_eligible=True)
     worker3 = AccountWorker(account_id=uuid.uuid4(), telegram_user_id=103, role="secondary", client=MagicMock(), is_eligible=True)
@@ -35,21 +34,16 @@ async def test_turbo_mode_worker_limits():
         worker3.account_id: worker3
     }
 
-    # Mode: OFF -> only primary worker should be scheduled
     pool.set_mode(TurboMode.OFF)
     assert pool.mode == TurboMode.OFF
-    # Verify max account constraint
     assert len(pool.workers) <= MAX_ACCOUNTS_PER_USER
 
-    # Mode: BALANCED
     pool.set_mode(TurboMode.BALANCED)
     assert pool.mode == TurboMode.BALANCED
 
-    # Mode: MAXIMUM
     pool.set_mode(TurboMode.MAXIMUM)
     assert pool.mode == TurboMode.MAXIMUM
 
-    # Mode: ADAPTIVE
     pool.set_mode(TurboMode.ADAPTIVE)
     assert pool.mode == TurboMode.ADAPTIVE
 
@@ -66,7 +60,6 @@ async def test_turbo_fault_injection_midstream_secondary_disconnect():
     worker_prim = AccountWorker(account_id=uuid.uuid4(), telegram_user_id=1, role="primary", client=MagicMock(), is_eligible=True)
     worker_sec = AccountWorker(account_id=uuid.uuid4(), telegram_user_id=2, role="secondary", client=MagicMock(), is_eligible=True)
 
-    # Simulate secondary hitting FloodWaitError(seconds=20)
     flood_err = errors.FloodWaitError(request=None)
     flood_err.seconds = 20
 
@@ -77,7 +70,6 @@ async def test_turbo_fault_injection_midstream_secondary_disconnect():
     assert worker_sec.floodwait_until > time.time()
     assert worker_sec.ewma_latency_ms >= 500.0
 
-    # Primary worker remains unaffected and healthy
     assert worker_prim.is_cooling_down is False
     assert worker_prim.consecutive_errors == 0
 
@@ -90,14 +82,12 @@ async def test_multi_turbo_stream_sha256_byte_integrity():
     Verifies that the interleaved chunks produce an identical SHA-256 digest
     to sequential linear delivery.
     """
-    chunk_size = 512 * 1024  # 512 KB
+    chunk_size = 512 * 1024
     total_chunks = 4
 
-    # Generate deterministic pseudo-random payload for each chunk
     full_payload = b"".join([hashlib.sha256(f"chunk_{i}".encode()).digest() * (chunk_size // 32) for i in range(total_chunks)])
     expected_hash = hashlib.sha256(full_payload).hexdigest()
 
-    # Simulate parallel chunk retrieval: Worker 1 gets chunks 0, 2; Worker 2 gets chunks 1, 3
     async def fetch_chunk(chunk_idx: int) -> Tuple[int, bytes]:
         offset = chunk_idx * chunk_size
         return chunk_idx, full_payload[offset : offset + chunk_size]
@@ -105,7 +95,6 @@ async def test_multi_turbo_stream_sha256_byte_integrity():
     tasks = [fetch_chunk(i) for i in range(total_chunks)]
     results = await asyncio.gather(*tasks)
 
-    # Reassemble in chunk offset order
     reassembled = bytearray(len(full_payload))
     for chunk_idx, data in results:
         offset = chunk_idx * chunk_size

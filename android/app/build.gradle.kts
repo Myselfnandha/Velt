@@ -45,35 +45,62 @@ android {
         }
     }
 
+    val injectedAbis = project.findProperty("TPOT_ABI")
+        ?.toString()
+        ?.split(',')
+        ?.map { it.trim() }
+        ?.filter { it.isNotEmpty() }
+        ?.takeIf { it.isNotEmpty() }
+        ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+    val abiSplitsEnabled = project.findProperty("TPOT_ABI_SPLITS")
+        ?.toString()
+        ?.toBooleanStrictOrNull()
+        ?: false
+
     defaultConfig {
         applicationId = "com.tgpowersuite.app"
         minSdk = 26
         targetSdk = 35
+        val repoVersionFile = rootProject.file("../VERSION")
+        val fallbackVersionName = if (repoVersionFile.exists()) {
+            repoVersionFile.readText().trim().removePrefix("v").ifBlank { "1.1.0" }
+        } else {
+            "1.1.0"
+        }
+        val resolvedVersionName = (project.findProperty("VERSION_NAME")?.toString()
+            ?: System.getenv("VERSION_NAME"))
+            ?.takeIf { it.isNotBlank() }
+            ?: fallbackVersionName
+        val computedFallbackCode = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)").find(resolvedVersionName)?.let { m ->
+            val major = m.groupValues[1].toIntOrNull() ?: 0
+            val minor = m.groupValues[2].toIntOrNull() ?: 0
+            val patch = m.groupValues[3].toIntOrNull() ?: 0
+            (major * 10000 + minor * 100 + patch).takeIf { it > 0 }
+        } ?: 2
         val resolvedVersionCode = (project.findProperty("VERSION_CODE")?.toString()
             ?: System.getenv("VERSION_CODE"))
             ?.toIntOrNull()
             ?.takeIf { it > 0 }
-            ?: 2
-        val resolvedVersionName = (project.findProperty("VERSION_NAME")?.toString()
-            ?: System.getenv("VERSION_NAME"))
-            ?.takeIf { it.isNotBlank() }
-            ?: "1.1.0"
+            ?: computedFallbackCode
 
         versionCode = resolvedVersionCode
         versionName = resolvedVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        val injectedAbis = project.findProperty("TPOT_ABI")
-            ?.toString()
-            ?.split(',')
-            ?.map { it.trim() }
-            ?.filter { it.isNotEmpty() }
-            ?.takeIf { it.isNotEmpty() }
-            ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+        if (!abiSplitsEnabled) {
+            ndk {
+                abiFilters += injectedAbis
+            }
+        }
+    }
 
-        ndk {
-            abiFilters += injectedAbis
+    splits {
+        abi {
+            isEnable = abiSplitsEnabled
+            reset()
+            include(*injectedAbis.toTypedArray())
+            isUniversalApk = true
         }
     }
 
@@ -138,6 +165,10 @@ android {
                 "DebugProbesKt.bin"
             )
         }
+        jniLibs {
+            useLegacyPackaging = true
+            pickFirsts += setOf("**/libc++_shared.so")
+        }
     }
 }
 
@@ -156,7 +187,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.google.zxing:core:3.5.3")
 
-    // Jetpack Compose + Material 3 + Media3 (shared across phone and tv flavors)
     val composeBom = platform("androidx.compose:compose-bom:2025.02.00")
     implementation(composeBom)
     implementation("androidx.compose.runtime:runtime")
@@ -168,15 +198,27 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
     implementation("androidx.media3:media3-session:1.5.1")
+    implementation("androidx.media3:media3-datasource-okhttp:1.5.1")
+    implementation("dev.jdtech.mpv:libmpv:0.5.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
 
 val verifyReleaseJniLibs = tasks.register("verifyReleaseJniLibs") {
     group = "verification"
     description = "Verify that every ABI in abiFilters has a prebuilt libtg_core.so before release packaging."
-    val configuredAbis = android.defaultConfig.ndk.abiFilters.toList()
+    val configuredAbis = android.defaultConfig.ndk.abiFilters.toList().ifEmpty {
+        project.findProperty("TPOT_ABI")
+            ?.toString()
+            ?.split(',')
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.takeIf { it.isNotEmpty() }
+            ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+    }
     val jniLibsDir = layout.projectDirectory.dir("src/main/jniLibs").asFile
     doLast {
         val missing = configuredAbis.filter { abi ->

@@ -36,7 +36,7 @@ export function useQrCountdown({ active, expiresAt, expiresIn, onExpire }: UseQr
     }
 
     const now = Date.now();
-    // Anchor only when activating a fresh session or when absolute server `expiresAt` shifts > 2s
+    // only re-anchor when the server sends a meaningfully different deadline
     const expAtMs = typeof expiresAt === 'number' && expiresAt > 0 ? expiresAt * 1000 : null;
     const isNewAbs =
       expAtMs !== null &&
@@ -57,6 +57,7 @@ export function useQrCountdown({ active, expiresAt, expiresIn, onExpire }: UseQr
       const currentNow = Date.now();
       setTickNow(currentNow);
       const deadline = lastExpiresAtRef.current || 0;
+      // small grace buffer so we don't refresh a split second before the server expires it
       if (deadline > 0 && currentNow >= deadline + 1500 && !expiredNotifiedRef.current) {
         expiredNotifiedRef.current = true;
         onExpireRef.current?.();

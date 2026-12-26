@@ -39,6 +39,7 @@ class SubtitleService:
         clean_t = raw_text.strip()
         clean_t = re.sub(r"\b(19\d{2}|20\d{2})\b", " ", clean_t)
         clean_t = re.sub(r"[\(\)\[\]\{\}]", " ", clean_t)
+        # strip spam prefixes iteratively in case multiple tags are stacked
         while True:
             stripped = self._CHANNEL_SPAM_RE.sub("", clean_t).lstrip(" -:|")
             if stripped == clean_t:
@@ -53,6 +54,7 @@ class SubtitleService:
         clean_t = re.sub(r"\b(?:v|vol|volume)\s*\d+\s*$", "", clean_t, flags=re.IGNORECASE).strip()
         clean_t = re.sub(r"\b(?:s\d{1,2}|season\s*\d{1,2}|complete|combined)\s*$", "", clean_t, flags=re.IGNORECASE).strip()
         clean_t = re.sub(r"\s+", " ", clean_t).strip()
+        # strip spam prefixes iteratively in case multiple tags are stacked
         while True:
             stripped = self._CHANNEL_SPAM_RE.sub("", clean_t).lstrip(" -:|")
             if stripped == clean_t:
@@ -71,7 +73,6 @@ class SubtitleService:
         clean = re.sub(r"[._]", " ", clean)
         clean = re.sub(r"\b(v\d{1,2})(s\d{1,2})", r"\1 \2", clean, flags=re.IGNORECASE)
         clean = re.sub(r"\b(s\d{1,2})(ep?\d{1,3})", r"\1 \2", clean, flags=re.IGNORECASE)
-        # Separate glued numbers before language tags or year/season tokens (preserve ONLYHD4U, DS4K, H264)
         clean = re.sub(
             r"\b((?:19|20)\d{2}|(?:s\d{1,2}\s*)?ep?\d{1,3}|\d{3,4}p)(?=[a-z]{2,})",
             r"\1 ",
@@ -79,22 +80,11 @@ class SubtitleService:
             flags=re.IGNORECASE,
         ).strip()
 
-        # Check for Series Season / Episode conventions (highest precedence)
-        # 1) S01E02, S01 EP02, S01 EP 01 07, S01-EP02, S01.E02, S01E01-E04, S04 COMBINED EP 01 09
-        # 2) Season 1 Episode 2, Season 1 Ep 2
-        # 3) 01x02, 1x02 (tight notation without spaces so "1 x2" truncated x264 never false-matches)
-        # 4) Season pack: S01 Complete, Season 1 Complete
-        # 5) Standalone Episode: EP01, Episode 01 (exclude standalone movie "Part 1" / "part001")
         patterns = [
-            # Pattern 1: S01E02, S01 EP02, S01 EP 01 07, S04 COMBINED EP 01 09
             r"(.*?)\b(?:[sS](\d{1,2}))\s*(?:[-._])?\s*(?:(?:combined|complete|full|pack|hdr\d*|uncut|unrated)\s+)?(?:[eE][pP]?\s*(\d{1,3})(?:\s*[-–_]\s*(\d{1,3})|\s+(\d{1,3}))?)\b(.*)",
-            # Pattern 2: Season 1 Episode 2, Season 1 Ep 2
             r"(.*?)\b[sS]eason\s*(\d{1,2})\s*(?:[-._])?\s*(?:[eE]p(?:isode)?\s*(\d{1,3})(?:\s*[-–_]\s*(\d{1,3})|\s+(\d{1,3}))?)\b(.*)",
-            # Pattern 3: 01x02, 1x02
             r"(.*?)\b(\d{1,2})[xX](\d{2,3})\b(.*)",
-            # Pattern 4: Season Pack: S01 Complete, Season 1 Complete
             r"(.*?)\b(?:[sS](\d{1,2})|[sS]eason\s*(\d{1,2}))\s*(?:complete|full|pack)\b(.*)",
-            # Pattern 5: Standalone Episode: EP01, EP 01, Episode 01
             r"(.*?)\b(?:ep|episode)\s*[:.\-_]?\s*(\d{1,3})(?:\s*[-–_]\s*(\d{1,3})|\s+(\d{1,3}))?\b(.*)",
         ]
 
@@ -106,19 +96,19 @@ class SubtitleService:
                 s_num = 1
                 e_num = 1
 
-                if idx == 0:  # S01 EP02
+                if idx == 0:
                     s_num = int(series_match.group(2) or 1)
                     e_num = int(series_match.group(3) or 1)
-                elif idx == 1:  # Season 1 Episode 2
+                elif idx == 1:
                     s_num = int(series_match.group(2) or 1)
                     e_num = int(series_match.group(3) or 1)
-                elif idx == 2:  # 01x02
+                elif idx == 2:
                     s_num = int(series_match.group(2) or 1)
                     e_num = int(series_match.group(3) or 1)
-                elif idx == 3:  # Season pack
+                elif idx == 3:
                     s_num = int(series_match.group(2) or series_match.group(3) or 1)
                     e_num = 1
-                elif idx == 4:  # Standalone EP / Episode
+                elif idx == 4:
                     s_num = 1
                     e_num = int(series_match.group(2) or 1)
 
@@ -138,7 +128,6 @@ class SubtitleService:
                     "query": f"{title} S{s_num:02d}E{e_num:02d}"
                 }
 
-        # Check for Movie Year (1900 - 2099)
         year_match = re.search(r"(.*?)\s*\(?((?:19|20)\d{2})\)?", clean)
         if year_match:
             raw_title = year_match.group(1).strip()
@@ -153,7 +142,6 @@ class SubtitleService:
                 "query": f"{title} {year}"
             }
 
-        # Generic title
         title = re.sub(r"\b(720p|1080p|2160p|4k|bluray|web-dl|webrip|x264|x265|hevc|aac|dts|hdrip)\b.*", "", clean, flags=re.IGNORECASE).strip()
         return {
             "title": title or clean,
@@ -182,7 +170,6 @@ class SubtitleService:
                 if p.exists() and p.stat().st_size > 10:
                     return p
 
-        # Check any cached subtitle for this base filename
         for b in (clean_base, raw_base):
             for f in SUBTITLES_DIR.glob(f"{b}.*.srt"):
                 if f.is_file() and f.stat().st_size > 10:
@@ -191,7 +178,6 @@ class SubtitleService:
 
     def convert_srt_to_vtt(self, srt_content: str) -> str:
         """Converts SRT timestamp syntax to standard WebVTT format for browser video playback."""
-        # Replace SRT comma decimals with WebVTT dot decimals: 00:00:01,000 -> 00:00:01.000
         vtt_body = re.sub(r"(\d{2}:\d{2}:\d{2}),(\d{3})", r"\1.\2", srt_content)
         return f"WEBVTT\n\n{vtt_body.strip()}\n"
 
@@ -325,8 +311,6 @@ class SubtitleService:
         if cached:
             return cached
 
-        # 1. Attempt embedded stream extraction only for local non-HTTP sources
-        # Never run ffprobe over live MTProto proxy stream URLs as it steals connection bandwidth from VLC
         if stream_url and not (stream_url.startswith("http://") or stream_url.startswith("https://")):
             try:
                 extracted = await self.extract_embedded_subtitles(stream_url, filename)
@@ -339,7 +323,6 @@ class SubtitleService:
             except Exception as e:
                 logger.debug(f"Embedded extraction notice for {filename}: {e}")
 
-        # 2. OpenSubtitles API fallback
         meta = self.parse_media_title(filename)
         query = meta.get("query", filename)
         search_langs = [l.strip().lower() for l in (lang or DEFAULT_SUBTITLE_LANG).split(",") if l.strip()]
@@ -420,5 +403,4 @@ class SubtitleService:
             self._active_prefetches[filename] = task
 
 
-# Global singleton subtitle service
 subtitle_service = SubtitleService()

@@ -1,20 +1,29 @@
 name: Android
 
-'on':
+on:
   push:
+    branches: [ main ]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
     tags:
-    - v*
-    - android-v*
+      - 'v*'
+      - 'android-v*'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
   workflow_dispatch:
     inputs:
       mode:
-        description: Run mode (ci or release)
+        description: 'Run mode (ci or release)'
         required: true
-        default: release
+        default: 'release'
         type: choice
         options:
-        - ci
-        - release
+          - ci
+          - release
 
 permissions:
   contents: read
@@ -78,7 +87,7 @@ jobs:
       - working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew :app:testPhoneDebugUnitTest --parallel --max-workers=4 --build-cache --configuration-cache --no-daemon -Dorg.gradle.jvmargs="-Xmx4g -XX:+UseParallelGC -Dcom.android.tools.r8.threadCount=4"
+          ./gradlew :app:testPhoneDebugUnitTest :app:testTvDebugUnitTest --parallel --max-workers=4 --build-cache --configuration-cache --no-daemon -Dorg.gradle.jvmargs="-Xmx4g -XX:+UseParallelGC -Dcom.android.tools.r8.threadCount=4"
 
   resolve-version:
     name: Resolve Android Version
@@ -263,7 +272,7 @@ jobs:
           VER="${{ needs.resolve-version.outputs.ver }}"
           VC="${{ needs.resolve-version.outputs.version_code }}"
           FAST_FLAG=""
-          if [[ "${GITHUB_REF}" != refs/tags/* ]]; then
+          if [[ "${GITHUB_REF}" != refs/tags/* && "${GITHUB_REF}" != "refs/heads/main" ]]; then
             FAST_FLAG="-PTPOT_FAST_RELEASE=true"
           fi
           ./gradlew :app:${{ matrix.task }} -PTPOT_ABI=arm64-v8a,armeabi-v7a,x86_64,x86 -PVERSION_CODE=${VC} -PVERSION_NAME="${VER}" ${FAST_FLAG} --parallel --max-workers=4 --build-cache --configuration-cache --no-daemon -Dorg.gradle.jvmargs="-Xmx4g -XX:+UseParallelGC -Dcom.android.tools.r8.threadCount=4"
@@ -279,8 +288,17 @@ jobs:
           fi
           test -s "${APK_PATH}"
           "${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/build-tools/35.0.0/apksigner" verify --print-certs "${APK_PATH}"
-          python3 -c "import sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); names=set(z.namelist()); missing=[a for a in sys.argv[2:] if f'lib/{a}/libtg_core.so' not in names]; assert not missing, f'Missing ABIs in {sys.argv[1]}: {missing}'" "${APK_PATH}" arm64-v8a armeabi-v7a x86_64 x86
-          cp "${APK_PATH}" "dist/TPot.G-${VER}-android-${flavor}-universal.apk"
+          python3 android/scripts/verify_apk_abis.py "${APK_PATH}"
+          OTA_NAME="TPot.G-${VER}-android-${flavor}-universal.apk"
+          GATE_ARGS=(--ota-asset-name "${OTA_NAME}")
+          if [ -n "${PUBLISHED_VERSION_CODE:-}" ]; then
+            GATE_ARGS+=(--published-version-code "${PUBLISHED_VERSION_CODE}")
+          fi
+          if [[ "${GITHUB_REF}" != refs/tags/* ]]; then
+            GATE_ARGS+=(--skip-cert-pin)
+          fi
+          python3 android/scripts/release_safety_gate.py "${APK_PATH}" "${GATE_ARGS[@]}"
+          cp "${APK_PATH}" "dist/${OTA_NAME}"
           rm -f "${RUNNER_TEMP}/release.keystore"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -293,7 +311,7 @@ jobs:
     name: Publish Android GitHub Release
     runs-on: ubuntu-latest
     needs: [android-verify, resolve-version, package-android]
-    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/android-v') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'release')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/android-v') || (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'release')
     permissions:
       contents: write
     steps:
@@ -320,13 +338,13 @@ jobs:
         run: |
           set -euo pipefail
           PRERELEASE_FLAG=""
-          if [[ "${TAG}" == *-beta* ]] || [[ "${TAG}" == *-rc* ]] || [[ "${TAG}" == v0.* ]] || [[ "${TAG}" == android-v0.* ]]; then
+          if [[ "${TAG}" == v0.* ]] || [[ "${TAG}" == android-v0.* ]]; then
             PRERELEASE_FLAG="--prerelease"
           fi
 
           if ! gh release view "${TAG}" >/dev/null 2>&1; then
             if ! gh release create "${TAG}" \
-              --title "Velt ${TAG}" \
+              --title "TPot.G ${TAG}" \
               --target "${GITHUB_SHA}" \
               --generate-notes \
               ${PRERELEASE_FLAG}; then

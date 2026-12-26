@@ -2,15 +2,31 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-WATCH_DIR="$ROOT_DIR/app/src/tv"
+WATCH_DIRS=(
+  "$ROOT_DIR/app/src/tv"
+  "$ROOT_DIR/tv-ui-shared"
+  "$ROOT_DIR/app/src/main/java/com/tgpowersuite/app/tv"
+)
 SERIAL="${1:-emulator-5554}"
 
-echo "Watching $WATCH_DIR for changes (target: $SERIAL)..."
+EXISTING_WATCH_DIRS=()
+for d in "${WATCH_DIRS[@]}"; do
+  if [[ -d "$d" ]]; then
+    EXISTING_WATCH_DIRS+=("$d")
+  fi
+done
+
+if [[ "${#EXISTING_WATCH_DIRS[@]}" -eq 0 ]]; then
+  echo "ERROR: No watch directories found." >&2
+  exit 1
+fi
+
+echo "Watching ${EXISTING_WATCH_DIRS[*]} for changes (target: $SERIAL)..."
 echo "Press Ctrl+C to stop."
 
 last_hash=""
 while true; do
-  curr_hash="$(find "$WATCH_DIR" -type f \( -name '*.kt' -o -name '*.xml' \) -printf '%T@ %p\n' 2>/dev/null | sort | sha1sum | awk '{print $1}')"
+  curr_hash="$(find "${EXISTING_WATCH_DIRS[@]}" -type f \( -name '*.kt' -o -name '*.xml' \) -printf '%T@ %p\n' 2>/dev/null | sort | sha1sum | awk '{print $1}')"
   if [[ "$curr_hash" != "$last_hash" ]]; then
     if [[ -n "$last_hash" ]]; then
       echo "[$(date +%H:%M:%S)] Change detected — building & installing TV APK..."

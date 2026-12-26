@@ -26,7 +26,6 @@ async def test_backward_seek_and_stale_session_protection():
     assert prog is not None
     assert prog["last_position_seconds"] == 120.0
 
-    # Backward seek to 5s (< 10s) must persist when allow_backward=True
     await playback_tracker.aupdate_progress(
         cid, mid, fname, last_position_seconds=5.0, duration_seconds=600.0, allow_backward=True, session_id="sess_old"
     )
@@ -34,7 +33,6 @@ async def test_backward_seek_and_stale_session_protection():
     assert prog2 is not None
     assert prog2["last_position_seconds"] == 5.0
 
-    # Newer session supersedes sess_old -> stale updates from sess_old must be ignored
     playback_tracker.register_playback_session(cid, mid, "sess_new", started_at=200.0)
     await playback_tracker.aupdate_progress(
         cid, mid, fname, last_position_seconds=300.0, duration_seconds=600.0, allow_backward=True, session_id="sess_old"
@@ -57,6 +55,7 @@ def test_resolve_vlc_resume_ignores_byte_offsets():
     assert resume_sec == 0
 
 
+# vlc resets position to 0 while buffering on startup; dont overwrite saved resume state with it
 @pytest.mark.asyncio
 async def test_vlc_restore_after_init_and_buffering_preservation(monkeypatch):
     await playback_tracker.ainit_db()
@@ -68,17 +67,11 @@ async def test_vlc_restore_after_init_and_buffering_preservation(monkeypatch):
 
     seek_commands = []
     polls = [
-        # Startup before media init (len=-1, time=0) -> must NOT overwrite 250s
         {"state": "opening", "time": 0, "length": -1, "position": 0.0, "currentplid": 3},
-        # Initialized at 0s -> monitor must issue seek&val=245
         {"state": "playing", "time": 0, "length": 1000, "position": 0.0, "currentplid": 3},
-        # Seek settled at 245s
         {"state": "playing", "time": 245, "length": 1000, "position": 0.245, "currentplid": 3},
-        # Buffering / transient 0 -> must preserve 245s
         {"state": "buffering", "time": 0, "length": 0, "position": 0.0, "currentplid": 3},
-        # HTTP 500 temporary telemetry failure
         None,
-        # Paused at 260s
         {"state": "paused", "time": 260, "length": 1000, "position": 0.26, "currentplid": 3},
     ]
     idx = {"i": 0}

@@ -50,7 +50,6 @@ class MultiTenantTelegramManager:
 
     def __init__(self, idle_timeout_seconds: int = IDLE_DISCONNECT_SECONDS):
         self.idle_timeout_seconds = idle_timeout_seconds
-        # In-memory connection cache: {account_id: ManagedClient}
         self._active_clients: Dict[uuid.UUID, ManagedClient] = {}
         self._lock = asyncio.Lock()
         self._account_locks: Dict[uuid.UUID, asyncio.Lock] = {}
@@ -135,12 +134,10 @@ class MultiTenantTelegramManager:
         Strictly enforces tenant ownership boundaries.
         """
         session_maker = get_sessionmaker()
-        # Load account metadata & encrypted session outside network I/O to avoid holding DB connections open
         async with session_maker() as db_session:
             tg_repo = TelegramAccountRepository(db_session)
             vault_repo = SessionVaultRepository(db_session)
 
-            # Resolve account
             account: Optional[TelegramAccount] = None
             if account_id:
                 account = await tg_repo.get_scoped(account_id, principal.user_id)
@@ -167,7 +164,7 @@ class MultiTenantTelegramManager:
             )
             acc_idx = next((idx for idx, a in enumerate(eligible_sorted) if a.id == account.id), 0 if account.role == "primary" else 1)
 
-            # Fast check under global map lock before loading vault session
+            # tag the client with tenant/account slot so downstream sync and rust bridge can isolate it
             async with self._lock:
                 managed = self._active_clients.get(account.id)
                 if managed and managed.client.is_connected():
@@ -190,7 +187,6 @@ class MultiTenantTelegramManager:
                     setattr(managed.client, "_tenant_account_id", str(account.id))
                     setattr(managed.client, "_turbo_slot", acc_idx + 1)
                     return managed.client
-                # Run single-flight recovery outside the global _lock so other tenants aren't blocked
                 from app.services.connection_recovery import (
                     connection_recovery_manager,
                     RecoveryScope,
@@ -263,7 +259,6 @@ class MultiTenantTelegramManager:
                         await telegram_sync_service.detach_client(client, clear_scope_state=False)
                     except Exception:
                         pass
-                # Mark account as relink_required in a short-lived DB transaction
                 logger.warning(f"Telegram authorization revoked for account {account.id}: {e}")
                 async with session_maker() as err_db:
                     err_tg_repo = TelegramAccountRepository(err_db)
@@ -358,7 +353,6 @@ class MultiTenantTelegramManager:
         remote_revoked = False
         active_client = None
 
-        # Disconnect active client if present and unregister from Sync & Rust core
         async with self._lock:
             if account_id in self._active_clients:
                 managed = self._active_clients.pop(account_id)
@@ -389,7 +383,6 @@ class MultiTenantTelegramManager:
             if not account:
                 return False
 
-            # Attempt remote authorization revocation with Telegram's servers
             try:
                 if active_client and active_client.is_connected():
                     await active_client(functions.auth.LogOutRequest())
@@ -422,13 +415,11 @@ class MultiTenantTelegramManager:
                     except Exception:
                         pass
 
-            # Delete vault entry
             try:
                 await vault_repo.delete_session(principal.user_id, account_id)
             except Exception as e:
                 logger.warning(f"Vault session deletion notice: {e}")
 
-            # Delete account record
             deleted = await tg_repo.delete_account(account_id, principal.user_id)
             if deleted:
                 await audit_repo.log_event(
@@ -456,7 +447,6 @@ class MultiTenantTelegramManager:
             audit_repo = AuditRepository(db_session)
             success = await tg_repo.set_primary(account_id, principal.user_id)
             if success:
-                # Detach cached primary/swapped clients for this tenant so next get_client rebinds Sync cleanly
                 detached_clients = []
                 async with self._lock:
                     for aid, managed in list(self._active_clients.items()):
@@ -497,5 +487,4 @@ class MultiTenantTelegramManager:
             return success
 
 
-# Global multi-tenant manager instance
 multi_tenant_manager = MultiTenantTelegramManager()

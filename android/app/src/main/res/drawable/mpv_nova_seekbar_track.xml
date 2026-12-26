@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Muted translucent base track -->
+    <item
+        android:id="@android:id/background"
+        android:gravity="center_vertical"
+        android:height="6dp">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/mpv_nova_track_bg" />
+            <corners android:radius="999dp" />
+        </shape>
+    </item>
+
+    <!-- Subtle buffered secondary progress -->
+    <item
+        android:id="@android:id/secondaryProgress"
+        android:gravity="center_vertical"
+        android:height="6dp">
+        <clip>
+            <shape android:shape="rectangle">
+                <solid android:color="@color/mpv_nova_track_buffered" />
+                <corners android:radius="999dp" />
+            </shape>
+        </clip>
+    </item>
+
+    <!-- Crisp bright emerald played progress -->
+    <item
+        android:id="@android:id/progress"
+        android:gravity="center_vertical"
+        android:height="6dp">
+        <clip>
+            <shape android:shape="rectangle">
+                <solid android:color="@color/mpv_nova_accent_bright" />
+                <corners android:radius="999dp" />
+            </shape>
+        </clip>
+    </item>
+</layer-list>

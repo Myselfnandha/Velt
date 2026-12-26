@@ -154,7 +154,7 @@ impl UploadEngine {
             .await
             .ok_or_else(|| "Primary account not connected".to_string())?;
 
-        let task_id = random_hex_id(12);
+        let task_id = random_hex_id(12)?;
         let (cancel_tx, _) = watch::channel(false);
         let entry = Arc::new(TaskEntry {
             task_id: task_id.clone(),
@@ -436,7 +436,11 @@ async fn upload_part_with_retry(
             return Err("Upload cancelled".to_string());
         }
         tokio::select! {
-            _ = pacer.wait_for_slot(slot, bytes_len, false) => {}
+            res = pacer.wait_for_slot(slot, bytes_len, false) => {
+                if let Err(rem_secs) = res {
+                    return Err(format!("FLOOD_WAIT_{rem_secs}"));
+                }
+            }
             _ = cancel_rx.changed() => {
                 if entry.is_cancelled() {
                     return Err("Upload cancelled".to_string());
@@ -535,21 +539,15 @@ async fn upload_part_with_retry(
     Err("Upload part failed".to_string())
 }
 
-pub fn random_hex_id(bytes_len: usize) -> String {
+pub fn random_hex_id(bytes_len: usize) -> Result<String, String> {
     let mut buf = vec![0u8; bytes_len];
-    if getrandom::fill(&mut buf).is_err() {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(1);
-        return format!("{nanos:016x}");
-    }
+    getrandom::fill(&mut buf).map_err(|e| format!("OS CSPRNG failed: {e}"))?;
     let mut s = String::with_capacity(bytes_len * 2);
     for b in buf {
         use std::fmt::Write;
         let _ = write!(&mut s, "{b:02x}");
     }
-    s
+    Ok(s)
 }
 
 fn random_i64() -> i64 {
@@ -609,7 +607,6 @@ mod tests {
         let cancelled = engine.cancel_upload("t1").await.expect("t1 exists");
         assert_eq!(cancelled.status, "cancelled");
 
-        // Completed task remains completed on cancel_upload
         let completed = engine.cancel_upload("t2").await.expect("t2 exists");
         assert_eq!(completed.status, "completed");
     }
@@ -650,7 +647,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
 
-        // Missing file
         let missing = base.join("does_not_exist.bin");
         let err = engine
             .start_upload(
@@ -665,7 +661,6 @@ mod tests {
             .unwrap_err();
         assert!(err.contains("Cannot read upload file"));
 
-        // Directory instead of file
         let err_dir = engine
             .start_upload(
                 Arc::clone(&pool),
@@ -679,7 +674,6 @@ mod tests {
             .unwrap_err();
         assert!(err_dir.contains("not a file"));
 
-        // Empty 0-byte file
         let empty = base.join("empty.bin");
         std::fs::write(&empty, b"").unwrap();
         let err_empty = engine
@@ -695,7 +689,6 @@ mod tests {
             .unwrap_err();
         assert!(err_empty.contains("empty file"));
 
-        // Valid non-empty file, but primary account not connected
         let valid = base.join("valid.bin");
         std::fs::write(&valid, b"hello world").unwrap();
         let err_pool = engine
@@ -741,7 +734,6 @@ mod tests {
         let work = async {
             let mut handles = Vec::new();
 
-            // Concurrent list_tasks() & get_task() readers
             for _ in 0..4 {
                 let eng = Arc::clone(&engine);
                 handles.push(tokio::spawn(async move {
@@ -754,7 +746,6 @@ mod tests {
                 }));
             }
 
-            // Concurrent cancel_upload() callers
             for w in 0..4 {
                 let eng = Arc::clone(&engine);
                 handles.push(tokio::spawn(async move {
@@ -766,7 +757,6 @@ mod tests {
                 }));
             }
 
-            // Concurrent start_upload() callers + simulated store writes
             for w in 0..4 {
                 let eng = Arc::clone(&engine);
                 let p = Arc::clone(&pool);

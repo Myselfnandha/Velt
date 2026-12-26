@@ -82,6 +82,8 @@ backend/temp_uploads/*
 backend/downloads/*
 !backend/downloads/.gitkeep
 backend/data/thumbs/
+backend/data/release_images/
+skills-lock.json
 backend/data/stream_cache/*
 !backend/data/stream_cache/.gitkeep
 *.db

@@ -90,6 +90,7 @@ async def test_chunk_task_deduplication_and_join():
     assert res1 == fake_data
 
 
+# soft-canceling a seek shouldnt throw away already-fetched chunks for the same episode
 @pytest.mark.asyncio
 async def test_soft_cancellation_preserves_episode_chunks():
     engine = StreamEngine()
@@ -133,11 +134,14 @@ async def test_soft_cancellation_preserves_episode_chunks():
 
     mock_client._call = mock_call
 
-    with patch("app.services.stream_engine.sender_pool.borrow") as mock_borrow, \
-         patch("app.services.rust_bridge.rust_bridge.is_healthy", AsyncMock(return_value=False)), \
+    async def mock_rust_chunk(*args, **kwargs):
+        await asyncio.sleep(0.05)
+        return mock_chunk_data
+
+    with patch("app.services.rust_bridge.rust_bridge.is_healthy", AsyncMock(return_value=True)), \
+         patch("app.services.rust_bridge.rust_bridge.ensure_dc_authed", AsyncMock(return_value=True)), \
+         patch("app.services.rust_bridge.rust_bridge.stream_chunk", side_effect=mock_rust_chunk), \
          patch("app.telegram_client.TelegramClientManager.get_active_streaming_clients", AsyncMock(return_value=[mock_client])):
-        mock_borrow.return_value.__aenter__ = AsyncMock(return_value=MagicMock())
-        mock_borrow.return_value.__aexit__ = AsyncMock(return_value=None)
 
         gen = engine.stream_media(
             client=mock_client,

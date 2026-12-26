@@ -75,16 +75,13 @@ def test_grant_media_revocation():
     assert revoked_count == 2
     assert store.allows(token1, "-100123", 42) is False
     assert store.allows(token2, "-100123", 42) is False
-    # Unrelated media grant remains valid
     assert store.allows(token_other, "-100123", 99) is True
 
 
 def test_grant_elimination_of_static_signature_bypass():
     import hmac, hashlib
     store = PlaybackGrantStore(ttl_seconds=3600)
-    # Fabricate legacy static HMAC token: hmac(secret, norm_chat:message_id)
     legacy_static_sig = hmac.new(store.secret, b"123:42", hashlib.sha256).hexdigest()
-    # In old code, this passed. In hardened code, this MUST be rejected!
     assert store.allows(legacy_static_sig, "-100123", 42) is False
 
 
@@ -94,12 +91,9 @@ def test_grant_stateless_post_restart_capability():
     token = store1.issue("-100123", 42)
     assert store1.allows(token, "-100123", 42) is True
 
-    # Simulate fresh server process after restart with empty memory
     store2 = PlaybackGrantStore(ttl_seconds=3600, secret=shared_secret)
     assert len(store2._grants) == 0
-    # Cryptographic capability token verifies successfully
     assert store2.allows(token, "-100123", 42) is True
-    # But revoking it in store2 immediately blocks it
     store2.revoke(token)
     assert store2.allows(token, "-100123", 42) is False
 
@@ -135,7 +129,6 @@ def test_grant_supports_only_get_and_head():
 def test_remove_deleted_video_prunes_cache(monkeypatch):
     from app.services.cinema_catalog import cinema_catalog
     
-    # Setup dummy in-memory catalog
     cinema_catalog._videos_cache["12345_0"] = {
         "data": {
             "chat_id": "12345",
@@ -246,27 +239,22 @@ def test_grant_durable_revocation_persistence(tmp_path):
     assert store1.allows(token1, "-100123", 42) is True
     assert store1.allows(token2, "-100123", 43) is True
 
-    # Revoke token1
     store1.revoke(token1)
     assert store1.allows(token1, "-100123", 42) is False
 
-    # Simulate restart by creating fresh instance loading from persistence file
     store2 = PlaybackGrantStore(ttl_seconds=3600, secret=shared_secret, persistence_file=persistence_file)
-    assert store2.allows(token1, "-100123", 42) is False  # Persisted revocation!
-    assert store2.allows(token2, "-100123", 43) is True   # Token 2 remains valid!
+    assert store2.allows(token1, "-100123", 42) is False
+    assert store2.allows(token2, "-100123", 43) is True
 
 
 def test_grant_tenant_isolation():
     shared_secret = b"test_dedicated_secret_123456789012"
     store = PlaybackGrantStore(ttl_seconds=3600, secret=shared_secret)
 
-    # Issue grant bound to tenant-A
     token_tenant_a = store.issue("-100123", 42, tenant_id="tenant-A")
 
-    # Access by tenant-A succeeds
     assert store.allows(token_tenant_a, "-100123", 42, tenant_id="tenant-A") is True
 
-    # Access by tenant-B fails
     assert store.allows(token_tenant_a, "-100123", 42, tenant_id="tenant-B") is False
 
 
@@ -275,7 +263,6 @@ def test_playback_secret_production_fail_closed(monkeypatch):
     monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.delenv("PLAYBACK_SIGNING_SECRET", raising=False)
 
-    # In production without secret or existing persistent secret, must fail closed
     with patch("app.config.DATA_DIR") as mock_dir:
         mock_file = MagicMock()
         mock_file.exists.return_value = False
@@ -286,7 +273,6 @@ def test_playback_secret_production_fail_closed(monkeypatch):
 
 
 def test_loopback_rejects_invalid_and_revoked_tokens():
-    # Loopback request with invalid token must fail with 403
     loopback_req_invalid = _request("/dl/-100123/42/movie.mkv", "invalid_garbage_token", peer="127.0.0.1")
     assert auth.is_authenticated(loopback_req_invalid) is False
 
@@ -294,13 +280,11 @@ def test_loopback_rejects_invalid_and_revoked_tokens():
         asyncio.run(auth.verify_auth(loopback_req_invalid))
     assert exc_info.value.status_code == 403
 
-    # Valid token works on loopback
     valid_token = playback_grants.issue("-100123", 42)
     loopback_req_valid = _request("/dl/-100123/42/movie.mkv", valid_token, peer="127.0.0.1")
     assert auth.is_authenticated(loopback_req_valid) is True
     asyncio.run(auth.verify_auth(loopback_req_valid))
 
-    # Revoked token fails on loopback with 403
     playback_grants.revoke(valid_token)
     assert auth.is_authenticated(loopback_req_valid) is False
     with pytest.raises(HTTPException) as exc_info2:

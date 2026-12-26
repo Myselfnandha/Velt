@@ -5,6 +5,7 @@ export function formatBytes(bytes?: number, decimals = 2): string {
   const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
   const i = Math.floor(Math.log(bytes) / Math.log(k));
   const clampedIdx = Math.min(i, sizes.length - 1);
+  // avoid overflowing sizes[] for huge values
   return `${parseFloat((bytes / Math.pow(k, clampedIdx)).toFixed(dm))} ${sizes[clampedIdx]}`;
 }
 
@@ -52,6 +53,7 @@ const CHANNEL_SPAM_PREFIX_RE =
   /^(?:(?:sk[\s._-]*linkz*(?:[\s._-]+(?:files?|office))?|vip[\s._-]*linkz+z?|only[\s._-]*hd[\s._-]*4[\s._-]*u?|sony[\s._-]*tamizh|gang[\s._-]*tamil(?:[\s._-]*hd)?|smile[\s._-]*upload|friday[\s._-]*universe|tamil[\s._-]*mob(?:[\s._-]*linkz+)?|pocket[\s._-]*tv|moviess?[\s._-]*bucket|rg[\s._-]*movies(?:[\s._-]*links?)?|adl[\s._-]*drama|gd[\s._-]*cs?|gmn(?:[\s._-]*links?)?|mc[\s._-]*series|(?:movie|film)[\s._-]*box(?:[\s._-]*studios?)?|trendy[\s._-]*movies(?:[\s._-]*hub)?|trending[\s._-]*tamizhaa?s?|movies?[\s._-]*tamizhaa?|(?:team[\s._-]+)?tamil[\s._-]*linkz+|team[\s._-]*hdt|csz[\s._-]*movies|mspx[\s._-]*movies|aha[\s._-]*linkz?|linkz+z?|flimshdofficial|cinemas[\s._-]*trend|prakytv|moviee?[\s._-]*man(?:[\s._-]*hd)?|hotp(?:[\s._-]*files?)?|tamizhan|1?tamilmv|tamilblasters|tamilhq|secl4u)(?:\b|(?=[A-Z]))[\s._:-]*)+/i;
 
 export function stripLeadingChannelSpam(text: string): string {
+  // repeat until stable since channels often stack multiple promos in one caption
   let out = text.replace(/^@[a-z0-9_]+\s*[-:|]?\s*/i, '');
   let prev = '';
   while (out !== prev) {
@@ -85,17 +87,14 @@ export interface ParsedMediaInfo {
 export function parseMediaInfo(filename?: string): ParsedMediaInfo {
   if (!filename) return { cleanTitle: 'Untitled Video', rawName: '' };
 
-  // Strip file extension (and Telegram split .1 suffix) & separate glued digits before audio tags
   let working = filename
     .replace(/\.(mkv|mp4|mov|avi|webm|flv|m4v|ts)(?:\.\d+)?$/i, '')
     .replace(/(\.\d+)$/, '')
     .replace(/\b(19\d{2}|20\d{2})(?=[a-z])/gi, '$1 ')
     .replace(/(\b(?:ep?|s\d{1,2}\s*ep?)\s*\d{1,3})(tamil|hindi|telugu|malayalam|kannada|english)/gi, '$1 $2');
 
-  // Strip leading Telegram channel / "files" prefixes while keeping genuine titles like "The X Files"
   working = stripLeadingChannelSpam(working);
 
-  // Extract Resolution
   let resolution = '';
   const resMatch = working.match(/\b(2160p|4k(?:60fps)?|1080p|720p|480p|uhd|fhd|hd|hdr\d*)\b/i);
   if (resMatch) {
@@ -105,7 +104,6 @@ export function parseMediaInfo(filename?: string): ParsedMediaInfo {
 
   const SPLIT_SENTINEL = '\uE000';
 
-  // Extract Year (19xx or 20xx) and mark split boundary so sequel numbers before year stay intact
   let year = '';
   const yearMatch = working.match(/(?:[([{])?\b(19\d{2}|20\d{2})\b(?:[)\]}])?/);
   if (yearMatch) {
@@ -113,7 +111,6 @@ export function parseMediaInfo(filename?: string): ParsedMediaInfo {
     working = working.replace(yearMatch[0], ` ${SPLIT_SENTINEL} `);
   }
 
-  // Extract Season / Episode patterns (e.g. S01E09, S03 EP 45 46, S01.EP28, S02.EP65-68, S02-E04)
   let seasonEpisode = '';
   let season = '';
   let episode = '';
@@ -142,10 +139,8 @@ export function parseMediaInfo(filename?: string): ParsedMediaInfo {
     }
   }
 
-  // Strip explicit AUDIO/TAMDDP tail (e.g. AUDIO TAMDDP5 1 192K -> keeps clean episode name before AUDIO)
   working = working.replace(/\bAUDIO\b.*$/i, ' ');
 
-  // Extract Audio / Language tags
   let audio = '';
   const audioMatch = working.match(/\b(tamil|hindi|telugu|malayalam|kannada|english|multi(?:\s*audio)?|dual(?:\s*audio)?)\b/i);
   if (audioMatch) {
@@ -153,7 +148,6 @@ export function parseMediaInfo(filename?: string): ParsedMediaInfo {
     working = working.replace(audioMatch[0], ' ');
   }
 
-  // Strip release/rip suffix markers (use live sentinel index to avoid stale offsets after replacements)
   const suffixBoundary = working.indexOf(SPLIT_SENTINEL);
   if (suffixBoundary >= 0) {
     const head = working.slice(0, suffixBoundary).replaceAll(SPLIT_SENTINEL, ' ');
@@ -173,7 +167,6 @@ export function parseMediaInfo(filename?: string): ParsedMediaInfo {
     working = working.replace(/\bTRUE\s*$/gi, ' ');
   }
 
-  // Strip Telegram spam release channels and common rip/scene tags anywhere in working string
   const spamKeywords = [
     'SK\\s*Linkz?(?:\\s+files?)?',
     'VIP\\s*Linkz+Z?',
@@ -225,7 +218,6 @@ export function parseMediaInfo(filename?: string): ParsedMediaInfo {
     working = working.replace(new RegExp(`\\b${pattern}\\b`, 'gi'), ' ');
   }
 
-  // Clean stray punctuation/brackets and trailing truncated 1-char release stubs
   working = working
     .replace(/[_.()[\]-]+/g, ' ')
     .replace(/\s+/g, ' ')

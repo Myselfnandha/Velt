@@ -30,14 +30,13 @@ async def generate_video_thumbnail(video_path: Path) -> Optional[Path]:
 
     def _extract_and_scale():
         try:
-            # 1. Run FFmpeg to capture 1 frame at 1-second mark
             cmd = [
                 "ffmpeg",
-                "-y",  # overwrite
+                "-y",
                 "-ss", "00:00:01",
                 "-i", str(video_path),
                 "-vframes", "1",
-                "-vf", "scale='min(320,iw)':-2",  # scale down to max width 320 maintaining aspect ratio
+                "-vf", "scale='min(320,iw)':-2",
                 "-q:v", "4",
                 str(thumb_path)
             ]
@@ -53,16 +52,14 @@ async def generate_video_thumbnail(video_path: Path) -> Optional[Path]:
             if not thumb_path.exists() or thumb_path.stat().st_size == 0:
                 return None
 
-            # 2. Resize and verify dimensions & size with PIL
             with Image.open(thumb_path) as img:
                 img = img.convert("RGB")
                 img.thumbnail((320, 320), Image.Resampling.LANCZOS)
                 
-                # Save with controlled JPEG quality
                 quality = 85
                 img.save(thumb_path, "JPEG", quality=quality, optimize=True)
 
-                # Ensure < 200 KB
+                # telegram rejects video thumbs larger than 200kb, step down jpeg quality until it fits
                 while thumb_path.stat().st_size > 200 * 1024 and quality > 30:
                     quality -= 15
                     img.save(thumb_path, "JPEG", quality=quality, optimize=True)

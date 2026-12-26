@@ -118,26 +118,20 @@ def test_cli_foreground_flag_parsing(monkeypatch):
 def test_should_enable_tray_defaults_and_overrides():
     import run as run_module
 
-    # Linux desktop display present -> enabled by default
     assert run_module.should_enable_tray(argv=[], env={"DISPLAY": ":0"}, platform="linux") is True
     assert run_module.should_enable_tray(argv=[], env={"WAYLAND_DISPLAY": "wayland-0"}, platform="linux") is True
 
-    # Headless Linux (no DISPLAY/WAYLAND_DISPLAY) -> disabled safely
     assert run_module.should_enable_tray(argv=[], env={}, platform="linux") is False
 
-    # Windows / macOS -> enabled by default
     assert run_module.should_enable_tray(argv=[], env={}, platform="win32") is True
     assert run_module.should_enable_tray(argv=[], env={}, platform="darwin") is True
 
-    # Explicit CLI flags override environment
     assert run_module.should_enable_tray(argv=["--no-tray"], env={"DISPLAY": ":0", "ENABLE_TRAY": "true"}, platform="linux") is False
     assert run_module.should_enable_tray(argv=["--tray"], env={"ENABLE_TRAY": "false"}, platform="linux") is True
 
-    # ENABLE_TRAY env var overrides default
     assert run_module.should_enable_tray(argv=[], env={"DISPLAY": ":0", "ENABLE_TRAY": "false"}, platform="linux") is False
     assert run_module.should_enable_tray(argv=[], env={"ENABLE_TRAY": "true"}, platform="linux") is True
 
-    # Test mode disables tray by default
     assert run_module.should_enable_tray(argv=[], env={"DISPLAY": ":0", "TG_TEST_MODE": "1"}, platform="linux") is False
 
 
@@ -191,11 +185,8 @@ def test_bump_version_conventional_commits():
     spec.loader.exec_module(mod)
 
     assert mod.parse_semver("v2.8.1") == (2, 8, 1)
-    # Major: feat! / BREAKING CHANGE / [major]
     assert mod.bump_semver((2, 8, 1), ["feat!: new api"]) == (3, 0, 0)
     assert mod.bump_semver((2, 8, 1), ["chore: prep\n\nBREAKING CHANGE: drop old"]) == (3, 0, 0)
     assert mod.bump_semver((2, 8, 1), ["ci: release [major]"]) == (3, 0, 0)
-    # Minor: feat:
     assert mod.bump_semver((2, 8, 1), ["feat(tray): add menu", "fix: bug"]) == (2, 9, 0)
-    # Patch: fix/chore/ci/docs
     assert mod.bump_semver((2, 8, 1), ["fix(vlc): hide token", "ci: speed up"]) == (2, 8, 2)

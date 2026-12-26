@@ -56,10 +56,8 @@ def sanitize_safe_id(val: Any, fallback: str = "default") -> str:
 def sanitize_safe_filename(name: Optional[str], fallback: str = "file.bin") -> str:
     """Extracts a safe single-segment filename without directory traversal or control characters."""
     raw = str(name or "").replace("\x00", "").strip()
-    # Normalize both POSIX and Windows separators before taking basename
     raw = raw.replace("\\", "/")
     base = os.path.basename(raw).strip()
-    # Disallow hidden dotfiles traversal or relative markers
     base = base.lstrip(".")
     base = re.sub(r'[^a-zA-Z0-9._()\s-]', "_", base).strip()
     if not base or base in (".", ".."):
@@ -83,6 +81,7 @@ def _is_public_ip_address(addr_str: str) -> bool:
     except ValueError:
         return False
 
+    # unwrap ipv4-mapped ipv6 so ::ffff:127.0.0.1 doesn't slip past private checks
     if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
         ip_obj = ip_obj.ipv4_mapped
 
@@ -119,18 +118,17 @@ async def validate_public_http_url(url: str) -> str:
     ):
         raise ValueError(f"Blocked internal or restricted hostname: {hostname}")
 
-    # Direct IP literal check
     try:
         ip_literal = ipaddress.ip_address(hostname)
         if not _is_public_ip_address(str(ip_literal)):
             raise ValueError(f"Blocked non-public target IP address: {hostname}")
         return raw
     except ValueError as exc:
-        # Distinguish "not an IP literal" from "explicitly blocked IP"
         if "Blocked non-public" in str(exc):
             raise
 
     port = parsed.port or (443 if parsed.scheme.lower() == "https" else 80)
+    # resolve dns off the event loop and check every returned address for ssrf
     try:
         infos = await asyncio.to_thread(socket.getaddrinfo, hostname, port, 0, socket.SOCK_STREAM)
     except socket.gaierror as e:

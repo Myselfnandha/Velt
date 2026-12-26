@@ -53,10 +53,11 @@ pyinstaller --noconfirm --onedir \
   --hidden-import "app.main" \
   "${ROOT_DIR}/backend/run.py"
 
-# Smoke-test frozen binary help output
+# smoke-test the frozen binary so missing hidden imports fail the build early
 "${OUT_DIR}/pyi-dist/tpot.g/tpot.g" --help >/dev/null
 
 write_install_manifest() {
+  # lets the updater tell portable, deb, and appimage installs apart
   local target_dir="$1"
   local method="$2"
   cat > "${target_dir}/install.json" <<EOF
@@ -70,7 +71,6 @@ write_install_manifest() {
 EOF
 }
 
-# 1. Build Portable Linux Archive (.tar.gz)
 PORTABLE_DIR="${OUT_DIR}/TPot.G-${VERSION}-linux-${ARCHIVE_ARCH}"
 rm -rf "${PORTABLE_DIR}"
 mkdir -p "${PORTABLE_DIR}"
@@ -80,7 +80,6 @@ write_install_manifest "${PORTABLE_DIR}" "portable"
 [ -f "${ROOT_DIR}/README.md" ] && cp "${ROOT_DIR}/README.md" "${PORTABLE_DIR}/" || true
 tar -C "${OUT_DIR}" -czf "${OUT_DIR}/TPot.G-${VERSION}-linux-${ARCHIVE_ARCH}-portable.tar.gz" "TPot.G-${VERSION}-linux-${ARCHIVE_ARCH}"
 
-# 2. Build .deb package (with desktop entry, icon, and optional systemd user service)
 DEB_STAGE="${OUT_DIR}/tpot.g_${VERSION}_${DEB_ARCH}"
 rm -rf "${DEB_STAGE}"
 mkdir -p \
@@ -103,7 +102,7 @@ chmod 0755 "${DEB_STAGE}/usr/bin/tpot.g"
 
 cat > "${DEB_STAGE}/usr/share/applications/tpot.g.desktop" <<'EOF'
 [Desktop Entry]
-Name=Velt
+Name=TPot.G
 Comment=Local-first Telegram Media Streaming & Turbo Suite
 Exec=/usr/bin/tpot.g
 Icon=tpot.g
@@ -118,14 +117,13 @@ Version: ${VERSION}
 Section: video
 Priority: optional
 Architecture: ${DEB_ARCH}
-Maintainer: Velt Contributors
+Maintainer: TPot.G Contributors
 Recommends: vlc, ffmpeg
 Description: Local-first Telegram media streaming, turbo uploader, and cinema suite
 EOF
 
 dpkg-deb --build "${DEB_STAGE}" "${OUT_DIR}/TPot.G-${VERSION}-linux-${ARCHIVE_ARCH}.deb"
 
-# 3. Build AppImage
 APPDIR="${OUT_DIR}/tpot.g.AppDir"
 rm -rf "${APPDIR}"
 mkdir -p "${APPDIR}/usr/bin" "${APPDIR}/usr/share/applications" "${APPDIR}/usr/share/icons/hicolor/256x256/apps" "${APPDIR}/usr/share/metainfo"
@@ -135,7 +133,7 @@ write_install_manifest "${APPDIR}/usr/bin" "appimage"
 
 cat > "${APPDIR}/tpot.g.desktop" <<'EOF'
 [Desktop Entry]
-Name=Velt
+Name=TPot.G
 Comment=Local-first Telegram Media Streaming & Turbo Suite
 Exec=tpot.g
 Icon=tpot.g
@@ -151,7 +149,7 @@ cat > "${APPDIR}/usr/share/metainfo/tpot.g.appdata.xml" <<EOF
   <id>tpot.g.desktop</id>
   <metadata_license>MIT</metadata_license>
   <project_license>MIT</project_license>
-  <name>Velt</name>
+  <name>TPot.G</name>
   <summary>Local-first Telegram Media Streaming &amp; Turbo Suite</summary>
   <description>
     <p>Local-first Telegram media streaming, multi-account turbo downloader, and sniffer automation suite.</p>
@@ -161,7 +159,7 @@ cat > "${APPDIR}/usr/share/metainfo/tpot.g.appdata.xml" <<EOF
   </developer>
   <content_rating type="oars-1.1" />
   <launchable type="desktop-id">tpot.g.desktop</launchable>
-  <url type="homepage">https://github.com/Myselfnandha/Velt</url>
+  <url type="homepage">https://github.com/Myselfnandha/TPot.G</url>
 </component>
 EOF
 

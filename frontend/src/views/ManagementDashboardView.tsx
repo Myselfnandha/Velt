@@ -80,6 +80,7 @@ export const ManagementDashboardView: React.FC<ManagementDashboardViewProps> = (
   });
 
   const updateIndicator = useCallback(() => {
+    // keep the active underline aligned when tabs resize or badges appear
     const activeEl = tabRefs.current[activeSubTab];
     if (activeEl && navRef.current) {
       setIndicator({
@@ -119,7 +120,6 @@ export const ManagementDashboardView: React.FC<ManagementDashboardViewProps> = (
           aria-label="Dashboard Navigation"
           className="relative flex items-center gap-1 p-1 rounded-2xl bg-muted/40 border border-border/60 backdrop-blur-md overflow-x-auto scrollbar-none scroll-smooth shadow-inner max-w-full"
         >
-          {/* Smooth Slidable Pill Indicator */}
           <div
             aria-hidden="true"
             className={`absolute left-0 top-1 bottom-1 rounded-xl bg-background border border-border/70 shadow-sm shadow-black/10 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] pointer-events-none ${

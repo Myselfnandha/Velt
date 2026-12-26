@@ -30,22 +30,17 @@ def test_sqlite_deduplication_persistence(tmp_path):
     with patch("app.services.sniffer_service.SUITE_DB_PATH", test_db):
         service = SnifferService()
 
-        # Initially not dispatched
         assert not service.is_dispatched(-100123456, 999)
 
-        # Record dispatch
         service.record_dispatch(-100123456, 999, "Avatar.2.2022.1080p.mkv", 2147483648, "http://localhost:8088/dl/-100123456/999")
         assert service.is_dispatched(-100123456, 999)
 
-        # Clear in-memory cache to simulate service restart
         service._processed_messages.clear()
         assert len(service._processed_messages) == 0
 
-        # Must still be recognized as dispatched via SQLite WAL
         assert service.is_dispatched(-100123456, 999)
         assert ("-100123456", 999) in service._processed_messages
 
-        # Verify recent dispatches
         recent = service.get_recent_dispatches(5)
         assert len(recent) == 1
         assert recent[0]["name"] == "Avatar.2.2022.1080p.mkv"
@@ -60,7 +55,7 @@ async def test_dynamic_pacing_queue(tmp_path):
     test_db = tmp_path / "test_suite.db"
     with patch("app.services.sniffer_service.SUITE_DB_PATH", test_db):
         service = SnifferService()
-        service.pacing_delay = 0.1  # Fast 100ms pacing for testing
+        service.pacing_delay = 0.1
 
         sent_links = []
         async def fake_auto_send(url):
@@ -70,7 +65,6 @@ async def test_dynamic_pacing_queue(tmp_path):
         with patch("app.services.sniffer_service.auto_send", side_effect=fake_auto_send):
             service._ensure_dispatch_worker()
 
-            # Enqueue item 1
             await service._dispatch_queue.put({
                 "link": "http://localhost:8088/dl/1/1",
                 "chat_id": 1,
@@ -81,7 +75,6 @@ async def test_dynamic_pacing_queue(tmp_path):
                 "res_label": "1080p"
             })
 
-            # Enqueue item 2 immediately (burst)
             await service._dispatch_queue.put({
                 "link": "http://localhost:8088/dl/1/2",
                 "chat_id": 1,
@@ -92,14 +85,12 @@ async def test_dynamic_pacing_queue(tmp_path):
                 "res_label": "1080p"
             })
 
-            # Wait for queue to process
             await asyncio.wait_for(service._dispatch_queue.join(), timeout=2.0)
 
             assert len(sent_links) == 2
             assert "http://localhost:8088/dl/1/1" in sent_links
             assert "http://localhost:8088/dl/1/2" in sent_links
 
-            # Cleanup worker
             if service._dispatch_worker_task:
                 service._dispatch_worker_task.cancel()
 

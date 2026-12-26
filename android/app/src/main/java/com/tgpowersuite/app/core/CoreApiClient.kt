@@ -27,6 +27,25 @@ data class CoreHealth(
     val apiConfigured: Boolean = false,
 )
 
+data class CoreTelemetry(
+    val uptimeSecs: Long = 0L,
+    val chunksServed: Long = 0L,
+    val bytesDelivered: Long = 0L,
+    val bytesDeliveredMb: Double = 0.0,
+    val avgLatencyMs: Double = 0.0,
+    val lastLatencyMs: Long = 0L,
+    val timeouts: Long = 0L,
+    val retries: Long = 0L,
+    val errors: Long = 0L,
+    val runnerDrops: Long = 0L,
+    val dcDisconnects: Long = 0L,
+    val floodWaits: Long = 0L,
+    val ramCacheHits: Long = 0L,
+    val diskCacheHits: Long = 0L,
+    val cacheMisses: Long = 0L,
+    val activeStreams: Int = 0,
+)
+
 data class CoreAccount(
     val slot: Int,
     val connected: Boolean,
@@ -92,6 +111,19 @@ data class CoreDialog(
     val username: String?,
     val kind: String,
     val unreadCount: Int,
+    val isForum: Boolean = false,
+    val photoId: String? = null,
+)
+
+data class CoreForumTopic(
+    val id: Int,
+    val title: String,
+    val iconColor: Int? = null,
+    val iconEmojiId: Long? = null,
+    val unreadCount: Int = 0,
+    val lastDateSec: Long = 0L,
+    val closed: Boolean = false,
+    val pinned: Boolean = false,
 )
 
 data class CoreMedia(
@@ -239,6 +271,28 @@ class CoreApiClient(
         )
     }
 
+    suspend fun getTelemetry(): CoreTelemetry = withContext(Dispatchers.IO) {
+        val json = requestJson("GET", "/v1/telemetry")
+        CoreTelemetry(
+            uptimeSecs = json.optSafeLong("uptime_secs", 0L),
+            chunksServed = json.optSafeLong("chunks_served", 0L),
+            bytesDelivered = json.optSafeLong("bytes_delivered", 0L),
+            bytesDeliveredMb = json.optSafeDouble("bytes_delivered_mb", 0.0),
+            avgLatencyMs = json.optSafeDouble("avg_latency_ms", 0.0),
+            lastLatencyMs = json.optSafeLong("last_latency_ms", 0L),
+            timeouts = json.optSafeLong("timeouts", 0L),
+            retries = json.optSafeLong("retries", 0L),
+            errors = json.optSafeLong("errors", 0L),
+            runnerDrops = json.optSafeLong("runner_drops", 0L),
+            dcDisconnects = json.optSafeLong("dc_disconnects", 0L),
+            floodWaits = json.optSafeLong("flood_waits", 0L),
+            ramCacheHits = json.optSafeLong("ram_cache_hits", 0L),
+            diskCacheHits = json.optSafeLong("disk_cache_hits", 0L),
+            cacheMisses = json.optSafeLong("cache_misses", 0L),
+            activeStreams = json.optSafeInt("active_streams", 0),
+        )
+    }
+
     suspend fun setApiConfig(apiId: Int, apiHash: String) = withContext(Dispatchers.IO) {
         val body = JSONObject()
             .put("api_id", apiId)
@@ -342,6 +396,27 @@ class CoreApiClient(
                     username = obj.optNullableString("username"),
                     kind = obj.optSafeString("kind", "chat"),
                     unreadCount = obj.optSafeInt("unread_count", 0),
+                    isForum = obj.optBoolean("is_forum", false),
+                    photoId = obj.optNullableString("photo_id"),
+                )
+            }
+        }
+
+    suspend fun getForumTopics(chatId: Long, limit: Int = 100): List<CoreForumTopic> =
+        withContext(Dispatchers.IO) {
+            val json = requestJson("GET", "/v1/dialogs/$chatId/topics?limit=$limit", readTimeoutMs = 45_000)
+            val arr = json.optJSONArray("topics") ?: JSONArray()
+            List(arr.length()) { idx ->
+                val obj = arr.getJSONObject(idx)
+                CoreForumTopic(
+                    id = obj.optSafeInt("id", 0),
+                    title = obj.optSafeString("title", "Topic"),
+                    iconColor = if (!obj.has("icon_color") || obj.isNull("icon_color")) null else obj.optInt("icon_color"),
+                    iconEmojiId = if (!obj.has("icon_emoji_id") || obj.isNull("icon_emoji_id")) null else obj.optLong("icon_emoji_id"),
+                    unreadCount = obj.optSafeInt("unread_count", 0),
+                    lastDateSec = obj.optSafeLong("last_date", 0L),
+                    closed = obj.optBoolean("closed", false),
+                    pinned = obj.optBoolean("pinned", false),
                 )
             }
         }
@@ -352,6 +427,7 @@ class CoreApiClient(
         offsetId: Long = 0L,
         filter: String = "all",
         query: String? = null,
+        topicId: Int? = null,
     ): List<CoreMessage> = withContext(Dispatchers.IO) {
         val sb = StringBuilder("/v1/chats/")
             .append(chatId)
@@ -363,6 +439,9 @@ class CoreApiClient(
             .append(encodeQuery(filter))
         if (!query.isNullOrBlank()) {
             sb.append("&q=").append(encodeQuery(query.trim()))
+        }
+        if (topicId != null && topicId > 0) {
+            sb.append("&topic_id=").append(topicId)
         }
         val json = requestJson("GET", sb.toString(), readTimeoutMs = 45_000)
         val arr = json.optJSONArray("messages") ?: JSONArray()
@@ -403,9 +482,14 @@ class CoreApiClient(
         }
 
     /** Returns chat profile photo JPEG bytes or null if unavailable (404). */
-    suspend fun fetchChatPhotoBytes(chatId: Long): ByteArray? =
+    suspend fun fetchChatPhotoBytes(
+        chatId: Long,
+        photoId: String? = null,
+        refresh: Boolean = false,
+    ): ByteArray? =
         withContext(Dispatchers.IO) {
-            val conn = openConnection("GET", "/v1/chat_photo/$chatId", readTimeoutMs = 15_000)
+            val path = buildChatPhotoPath(chatId = chatId, photoId = photoId, refresh = refresh)
+            val conn = openConnection("GET", path, readTimeoutMs = 15_000)
             try {
                 val code = conn.responseCode
                 if (code == HttpURLConnection.HTTP_NOT_FOUND) return@withContext null
@@ -658,6 +742,26 @@ class CoreApiClient(
         if (!has(key) || isNull(key)) fallback else optDouble(key, fallback)
 
     companion object {
+        internal fun buildChatPhotoPath(
+            chatId: Long,
+            photoId: String? = null,
+            refresh: Boolean = false,
+        ): String {
+            val params = mutableListOf<String>()
+            val cleanPhotoId = photoId?.trim().orEmpty()
+            if (cleanPhotoId.isNotEmpty()) {
+                params.add("v=${URLEncoder.encode(cleanPhotoId, StandardCharsets.UTF_8.name())}")
+            }
+            if (refresh) {
+                params.add("refresh=true")
+            }
+            return if (params.isEmpty()) {
+                "/v1/chat_photo/$chatId"
+            } else {
+                "/v1/chat_photo/$chatId?${params.joinToString("&")}"
+            }
+        }
+
         internal fun normalizeLanBaseUrl(rawUrl: String): String {
             val trimmed = rawUrl.trim().trimEnd('/')
             if (trimmed.isEmpty()) return ""
@@ -681,6 +785,14 @@ class CoreApiClient(
                     status = "unconfigured",
                     latencyMs = 0L,
                     error = "LAN URL is empty",
+                )
+            }
+            if (com.tgpowersuite.app.data.CredentialStore.isCleartextLanUrl(base)) {
+                return@withContext BackendHealthResult(
+                    reachable = false,
+                    status = "cleartext_blocked",
+                    latencyMs = 0L,
+                    error = "Cleartext HTTP LAN URLs are blocked by network security policy. Use https:// instead.",
                 )
             }
             val startNs = System.nanoTime()

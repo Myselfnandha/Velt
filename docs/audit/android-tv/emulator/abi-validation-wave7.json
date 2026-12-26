@@ -1,0 +1,34 @@
+[
+  {
+    "apk": "android/app/build/outputs/apk/tv/debug/app-tv-debug.apk",
+    "size_bytes": 98778827,
+    "valid": true,
+    "abis": {
+      "arm64-v8a": {
+        "lib_count": 13,
+        "has_rust_core": true,
+        "missing_required": [],
+        "elf_errors": []
+      },
+      "armeabi-v7a": {
+        "lib_count": 13,
+        "has_rust_core": true,
+        "missing_required": [],
+        "elf_errors": []
+      },
+      "x86": {
+        "lib_count": 13,
+        "has_rust_core": true,
+        "missing_required": [],
+        "elf_errors": []
+      },
+      "x86_64": {
+        "lib_count": 13,
+        "has_rust_core": true,
+        "missing_required": [],
+        "elf_errors": []
+      }
+    },
+    "errors": []
+  }
+]

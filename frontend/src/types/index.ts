@@ -1,4 +1,12 @@
-export type TabType = 'cinema' | 'dashboard' | 'settings' | 'uploader' | 'sniffer' | 'history';
+export type TabType = 'cinema' | 'dashboard' | 'settings' | 'releases' | 'uploader' | 'sniffer' | 'history';
+
+export interface ForumTopicItem {
+  id: number;
+  title: string;
+  unread_count?: number;
+  icon_color?: number | null;
+  last_date?: string | number | null;
+}
 
 export interface ChatItem {
   id: number | string;
@@ -8,7 +16,9 @@ export interface ChatItem {
   unread_count?: number;
   pinned?: boolean;
   photo_url?: string | null;
+  photo_id?: string | null;
   has_avatar?: boolean;
+  is_forum?: boolean;
   last_message_date?: number | null;
   is_contact?: boolean;
   canonical_peer_id?: string | null;
@@ -201,6 +211,7 @@ export interface AuthStatus {
   dc_id?: number | null;
   session_string?: string | null;
   error?: string | null;
+  relogin_required?: boolean;
 }
 
 export interface DeviceAuthStatus {
@@ -415,6 +426,44 @@ export interface SeriesTrackerState {
   status: SeriesTrackerStatus;
 }
 
+export interface DiscoveryBotDialog {
+  id: string;
+  username?: string | null;
+  title: string;
+}
+
+export interface DiscoveryConfig {
+  success?: boolean;
+  user_id?: string | number;
+  bot_ids: string[];
+  stale_days: number;
+  public_only?: boolean;
+  updated_at?: number;
+}
+
+export interface DiscoveryLogEntry {
+  id?: number | string;
+  level?: string;
+  message: string;
+  created_at?: number;
+}
+
+export interface DiscoveryRuleStatus {
+  success?: boolean;
+  rule_id: string;
+  status: string;
+  last_discovered_at?: number;
+  last_reason?: string | null;
+  joined_count: number;
+  best_resolution?: number;
+  target_quality?: number;
+  met_target_quality: boolean;
+  joined_chats?: string[];
+  last_error?: string | null;
+  updated_at?: number;
+  logs?: DiscoveryLogEntry[];
+}
+
 export interface CinemaVideo {
   chat_id: string | number;
   message_id: number;
@@ -569,8 +618,6 @@ export interface SystemNetworkInfo {
 
 export type ThemeType = 'cyber-emerald' | 'crimson-neon' | 'dark' | 'light';
 
-// v3.0 multi-tenant types
-
 export interface V3UserProfile {
   user_id: string;
   username: string;
@@ -677,4 +724,108 @@ export interface V3PlaybackGrant {
   download_url: string;
 }
 
+export type ReleaseWindow =
+  | 'today'
+  | 'this_week'
+  | 'upcoming'
+  | 'this_month'
+  | 'last_month'
+  | 'last_6_months'
+  | 'last_year';
+
+export type ReleaseMediaType = 'movie' | 'series';
+
+export interface ReleaseCastMember {
+  name: string;
+  character?: string | null;
+  profile_url?: string | null;
+}
+
+export interface ReleaseRatings {
+  imdb?: number | null;
+  imdb_votes?: number | null;
+  rt_critics?: number | null;
+  rt_audience?: number | null;
+  metacritic?: number | null;
+  letterboxd?: number | null;
+  trakt?: number | null;
+  tmdb?: number | null;
+}
+
+export interface OttProvider {
+  name: string;
+  logo_url?: string | null;
+  kind: 'flatrate' | 'free' | 'ads' | 'rent' | 'buy' | string;
+}
+
+export interface ReleaseItem {
+  tmdb_id: number;
+  imdb_id?: string | null;
+  media_type: ReleaseMediaType;
+  title: string;
+  year?: number | null;
+  release_date?: string | null;
+  digital_release_date?: string | null;
+  in_cinemas?: string | null;
+  digital_release?: string | null;
+  physical_release?: string | null;
+  effective_release_date?: string | null;
+  runtime_mins?: number | null;
+  seasons_count?: number | null;
+  episodes_count?: number | null;
+  cbfc_cert?: string | null;
+  cbfc_descriptors: string[];
+  genres: string[];
+  original_language?: string | null;
+  overview: string;
+  poster_url?: string | null;
+  backdrop_url?: string | null;
+  cast: ReleaseCastMember[];
+  ratings: ReleaseRatings;
+  ott_providers: OttProvider[];
+  is_on_ott: boolean;
+  in_watchlist: boolean;
+  watchlist_id?: number | null;
+}
+
+export interface WatchlistItem {
+  id: number;
+  media_type: ReleaseMediaType;
+  tmdb_id: number;
+  imdb_id?: string | null;
+  title: string;
+  year?: number | null;
+  target_region: string;
+  status: 'watching_ott' | 'released_ott' | 'found_telegram' | string;
+  is_on_ott: boolean;
+  poster_url?: string | null;
+  ott_providers: OttProvider[];
+  auto_notify: boolean;
+  last_checked_at?: string | null;
+  created_at: string;
+}
+
+export interface ReleasesResponse {
+  configured: boolean;
+  message?: string;
+  window: string;
+  region: string;
+  page: number;
+  total_results: number;
+  items: ReleaseItem[];
+  attribution: {
+    tmdb: string;
+    justwatch: string;
+  };
+}
+
+export interface ReleaseWatchlistCreatePayload {
+  media_type: ReleaseMediaType;
+  tmdb_id: number;
+  title: string;
+  year?: number | null;
+  imdb_id?: string | null;
+  target_region?: string;
+  auto_notify?: boolean;
+}
 

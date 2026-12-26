@@ -69,7 +69,6 @@ def create_mock_telethon_client(client_tag: str, dc_id: int = 2):
     client.session.dc_id = dc_id
     client.disconnect = AsyncMock()
 
-    # Track requests
     call_log = []
     client._call_log = call_log
 
@@ -92,6 +91,7 @@ def create_mock_telethon_client(client_tag: str, dc_id: int = 2):
     return client
 
 
+# two tenants streaming concurrently should never share cached slices or corrupt bytes
 @pytest.mark.asyncio
 async def test_e2e_streaming_pipeline_tenant_isolation_and_correctness(monkeypatch):
     """
@@ -108,41 +108,34 @@ async def test_e2e_streaming_pipeline_tenant_isolation_and_correctness(monkeypat
     monkeypatch.setenv("MULTI_TENANT_STREAMING_ENABLED", "true")
 
     async with create_test_session() as session:
-        # 1. Register User A and User B
         user_a, _ = await IdentityService.register_user(session, "user_alpha", "AlphaPass123!")
         user_b, _ = await IdentityService.register_user(session, "user_beta", "BetaPass123!")
 
         print("DEBUG: Step 1 - Users registered", flush=True)
-        # 2. Register trusted devices
         dev_a, _, _ = await DeviceService.register_or_resolve_device(session, user_a.id, "DeviceA", "fp_a")
         dev_b, _, _ = await DeviceService.register_or_resolve_device(session, user_b.id, "DeviceB", "fp_b")
         print("DEBUG: Step 2 - Devices registered", flush=True)
 
-        # 3. Create active sessions
         tok_a, sess_a = await SessionService.create_session(session, user_a.id, dev_a.id)
         tok_b, sess_b = await SessionService.create_session(session, user_b.id, dev_b.id)
         p_check = await SessionService.validate_session(session, tok_a)
         assert p_check is not None
         print("DEBUG: Step 3 - Sessions created, p_check valid!", flush=True)
 
-        # 4. Link Telegram accounts
         tg_repo = TelegramAccountRepository(session)
         vault_repo = SessionVaultRepository(session)
 
-        # User A has Primary + Turbo
         acc_a_prim = await tg_repo.create_account(user_a.id, 1001, role="primary")
         acc_a_turb = await tg_repo.create_account(user_a.id, 1002, role="turbo")
         await vault_repo.save_session(user_a.id, acc_a_prim.id, make_valid_string_session(2))
         await vault_repo.save_session(user_a.id, acc_a_turb.id, make_valid_string_session(2))
 
-        # User B has Primary only
         acc_b_prim = await tg_repo.create_account(user_b.id, 2001, role="primary")
         await vault_repo.save_session(user_b.id, acc_b_prim.id, make_valid_string_session(2))
 
         await session.commit()
         print("DEBUG: Step 4 - Accounts committed", flush=True)
 
-        # 5. Set up distinct mocked Telethon clients
         client_a1 = create_mock_telethon_client("USER_A1")
         client_a2 = create_mock_telethon_client("USER_A2")
         client_b1 = create_mock_telethon_client("USER_B1")
@@ -153,7 +146,6 @@ async def test_e2e_streaming_pipeline_tenant_isolation_and_correctness(monkeypat
             acc_b_prim.id: client_b1
         }
 
-        # Setup manager
         manager = MultiTenantTelegramManager(idle_timeout_seconds=300)
         async def mock_get_client(principal: Principal, account_id=None):
             if principal.user_id == user_a.id:
@@ -173,8 +165,7 @@ async def test_e2e_streaming_pipeline_tenant_isolation_and_correctness(monkeypat
         monkeypatch.setattr(manager, "get_client", mock_get_client)
         monkeypatch.setattr("app.telegram.client_manager.multi_tenant_manager", manager)
 
-        # Setup mock Telegram message with streamable media document
-        file_size = 5 * 1024 * 1024  # 5MB
+        file_size = 5 * 1024 * 1024
         fake_doc = Document(
             id=999888,
             access_hash=777666,
@@ -205,7 +196,6 @@ async def test_e2e_streaming_pipeline_tenant_isolation_and_correctness(monkeypat
         async def mock_get_message(client, chat_id, message_id, force_refresh=False, user_id=None):
             return fake_message
 
-        # TestClient HTTP calls
         mock_borrow = MagicMock()
         mock_borrow.__aenter__ = AsyncMock(return_value=MagicMock())
         mock_borrow.__aexit__ = AsyncMock(return_value=None)
@@ -219,13 +209,11 @@ async def test_e2e_streaming_pipeline_tenant_isolation_and_correctness(monkeypat
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client_http:
                 print("DEBUG: Step 5 - AsyncClient created", flush=True)
 
-                # Test A: Unauthenticated request must be rejected (401 or 403)
                 resp_unauth = await client_http.get("/dl/chat_alpha/555")
                 print("DEBUG: Step 6 - Unauth response:", resp_unauth.status_code, flush=True)
                 assert resp_unauth.status_code in (401, 403)
 
-                # Test B: User A authenticates with Bearer token
-                headers_a = {"Authorization": f"Bearer {tok_a}"}
+                headers_a = {"Authorization": f"Bearer {tok_a}", "User-Agent": "curl/8.0"}
                 print("DEBUG: Step 7 - Sending User A GET", flush=True)
                 resp_a = await client_http.get("/dl/chat_alpha/555", headers=headers_a)
                 print("DEBUG: Step 8 - User A response:", resp_a.status_code, resp_a.text, flush=True)
@@ -234,14 +222,13 @@ async def test_e2e_streaming_pipeline_tenant_isolation_and_correctness(monkeypat
                 assert resp_a.headers["accept-ranges"] == "bytes"
                 assert "ETag" in resp_a.headers
 
-                # Verify that ONLY User A's clients were invoked!
                 assert len(client_a1._call_log) > 0 or len(client_a2._call_log) > 0
                 assert len(client_b1._call_log) == 0, "User B's client was illegally invoked during User A's stream!"
 
-                # Test C: HTTP Range Request for User A (Seeking/Resuming)
                 range_headers_a = {
                     "Authorization": f"Bearer {tok_a}",
-                    "Range": "bytes=1048576-2097151"  # 1MB slice
+                    "User-Agent": "curl/8.0",
+                    "Range": "bytes=1048576-2097151"
                 }
                 resp_range_a = await client_http.get("/dl/chat_alpha/555", headers=range_headers_a)
                 assert resp_range_a.status_code == 206
@@ -249,16 +236,14 @@ async def test_e2e_streaming_pipeline_tenant_isolation_and_correctness(monkeypat
                 assert resp_range_a.headers["content-length"] == str(1048576)
                 assert len(resp_range_a.content) == 1048576
 
-                # Test D: User B authenticates with Bearer token
                 client_a1._call_log.clear()
                 client_a2._call_log.clear()
                 client_b1._call_log.clear()
 
-                headers_b = {"Authorization": f"Bearer {tok_b}"}
+                headers_b = {"Authorization": f"Bearer {tok_b}", "User-Agent": "curl/8.0"}
                 resp_b = await client_http.get("/dl/chat_beta/555", headers=headers_b)
                 assert resp_b.status_code == 200
 
-                # Verify that ONLY User B's client was invoked!
                 assert len(client_b1._call_log) > 0
                 assert len(client_a1._call_log) == 0, "User A1 client was illegally invoked during User B stream!"
                 assert len(client_a2._call_log) == 0, "User A2 client was illegally invoked during User B stream!"

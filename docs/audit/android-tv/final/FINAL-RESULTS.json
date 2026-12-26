@@ -1,0 +1,106 @@
+{
+  "verdict": "GO_FOR_PHYSICAL_TV_QA",
+  "baseline_commit": "6e98fff",
+  "remote_latest_tag": "v16.8.0",
+  "local_version": "16.0.0",
+  "signing_compatibility": {
+    "published_v16_8_0_sha256": "50fb4df9d4abcb8dba270c812b2f49cd44486b23be8d9d4d68d5aa51e1316d7b",
+    "local_release_sha256": "3b0695b0ec40fec7cdef7dbec2912f51ea315cb0c622076de973f40331ebc796",
+    "compatible": false,
+    "note": "Local release APK cannot upgrade over published v16.8.0; production upgrades must be built by GitHub Actions with the production keystore."
+  },
+  "fresh_unit_tests": {
+    "rust_lib": { "passed": 47, "total": 47 },
+    "tg_core_common": { "passed": 1, "total": 1 },
+    "tv_jvm": { "suites": 10, "passed": 47, "total": 47 },
+    "phone_jvm": { "suites": 10, "passed": 47, "total": 47 },
+    "total_passed": 142,
+    "total_failed": 0
+  },
+  "abi_release_validation": {
+    "apks_passed": 5,
+    "apks_total": 5,
+    "universal_size_mb": 54.1,
+    "abis_complete": ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"],
+    "signed_cn": "CN=TG Power Suite, O=TGPowerSuite, C=US"
+  },
+  "endurance_soak": {
+    "duration_s": 1922,
+    "samples": 61,
+    "process_restarts": 0,
+    "crashes": 0,
+    "anrs": 0,
+    "playback_errors": 0,
+    "pss_mb_min": 145.4,
+    "pss_mb_max": 147.2,
+    "native_heap_mb_range": [17.0, 17.4],
+    "threads_range": [54, 56],
+    "post_exit_120s_pss_mb": 146.7
+  },
+  "libmpv_endurance_soak": {
+    "duration_s": 1922,
+    "samples": 61,
+    "mpv_verified_samples": 61,
+    "exo_fallback_count": 0,
+    "process_restarts": 0,
+    "crashes": 0,
+    "anrs": 0,
+    "playback_errors": 0,
+    "pss_mb_min": 152.9,
+    "pss_mb_max": 153.8,
+    "rss_mb_range": [295.7, 296.8],
+    "native_heap_mb_range": [34.0, 34.5],
+    "dalvik_heap_mb_range": [3.0, 3.4],
+    "threads_range": [50, 51],
+    "post_exit_120s_pss_mb": 153.6
+  },
+  "onnewintent_switch_test": {
+    "status": "PASS",
+    "pid": 8286,
+    "total_on_new_intent": 31,
+    "total_exo_released": 17,
+    "total_mpv_released": 15,
+    "cycles_20_pss_delta_mb": 1.5,
+    "cycles_20_native_delta_mb": 0.4,
+    "cycles_20_threads": [57, 57],
+    "crashes": 0,
+    "anrs": 0
+  },
+  "post_playback_memory": {
+    "leak_detected": false,
+    "during_libmpv_pss_mb": 160.4,
+    "during_libmpv_native_mb": 34.8,
+    "during_libmpv_threads": 54,
+    "recovery_300s_pss_mb": 134.1,
+    "recovery_300s_native_mb": 1.0,
+    "recovery_300s_threads": 37,
+    "audio_flinger_refs": 0,
+    "media_codec_refs": 0
+  },
+  "gfxinfo_1000_frames": {
+    "total_frames": 1079,
+    "janky_frames": 165,
+    "jank_pct": 15.29,
+    "cpu_ms": { "p50": 28, "p90": 48, "p95": 65, "p99": 117 },
+    "gpu_ms": { "p50": 18, "p90": 21, "p95": 23, "p99": 4950 },
+    "below_5pct_target_met": false
+  },
+  "release_safety_gate": {
+    "script": "android/scripts/release_safety_gate.py",
+    "ci_wired": true,
+    "local_release_apk_exit_code": 1,
+    "rejected_reasons": ["certificate_sha256_mismatch", "version_code_regression_160000_le_160800"]
+  },
+  "r8_isolated_runtime": {
+    "avd": "TPotG-TV-R8",
+    "apk": "app-tv-x86_64-release.apk (17.5 MB)",
+    "cold_start_uncached_ms": 2656,
+    "cold_start_warm_art_ms": [538, 498],
+    "hot_resume_ms": 101,
+    "pss_mb": 44.1,
+    "rss_mb": 137.3,
+    "native_heap_mb": 10.6,
+    "dalvik_heap_mb": 5.8,
+    "runtime_errors": 0
+  }
+}

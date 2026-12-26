@@ -60,7 +60,6 @@ def detect_managers() -> Dict[str, str]:
     found: Dict[str, str] = {}
 
     if sys.platform != "win32":
-        # 1. Check FDM via Flatpak
         try:
             res = subprocess.run(
                 ["flatpak", "info", "org.freedownloadmanager.Manager"],
@@ -72,7 +71,6 @@ def detect_managers() -> Dict[str, str]:
         except Exception:
             pass
 
-        # 2. Check native binaries on PATH
         linux_bins = {
             "fdm": ["freedownloadmanager", "fdm", "/opt/freedownloadmanager/fdm"],
             "aria2": ["aria2c"],

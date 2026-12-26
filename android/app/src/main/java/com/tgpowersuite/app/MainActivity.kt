@@ -13,10 +13,12 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import com.tgpowersuite.app.core.CoreMessage
+import com.tgpowersuite.app.core.RustCoreBridge
 import com.tgpowersuite.app.core.TelemetryClient
 import com.tgpowersuite.app.service.ExternalPlayerLauncher
 import com.tgpowersuite.app.service.PlaybackContext
 import com.tgpowersuite.app.service.StreamingForegroundService
+import com.tgpowersuite.app.tv.player.StreamAuthHeaders
 import com.tgpowersuite.app.tv.ui.TvAppShell
 import com.tgpowersuite.app.ui.GateState
 import com.tgpowersuite.app.ui.MainSessionViewModel
@@ -31,7 +33,7 @@ class MainActivity : ComponentActivity() {
     private val notificationPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { _ ->
-        // Permission decision recorded; notifications degrade gracefully if denied.
+        // notifications just degrade quietly if denied
     }
 
     private val vlcLauncher = registerForActivityResult(
@@ -93,7 +95,15 @@ class MainActivity : ComponentActivity() {
             filename = msg.media?.filename ?: "video_${msg.messageId}.mp4",
             knownDurationMs = (msg.media?.durationSecs ?: 0) * 1000L,
         )
-        val players = ExternalPlayerLauncher.getInstalledPlayers(this)
+        val targetPackage = ExternalPlayerLauncher.getInstalledPlayers(this).firstOrNull()?.packageName
+        val isLocalCore = StreamAuthHeaders.isLocalCoreUrl(streamUrl)
+        val authToken = if (isLocalCore) RustCoreBridge.authToken else null
+        val headers = StreamAuthHeaders.buildHeaderMap(streamUrl, authToken)
+        val streamToken = if (isLocalCore) {
+            RustCoreBridge.mintStreamToken(msg.chatId, msg.messageId)
+        } else {
+            null
+        }
         pendingVlcContext = pbCtx
         ExternalPlayerLauncher.launchForResult(
             context = this,
@@ -102,7 +112,9 @@ class MainActivity : ComponentActivity() {
             playback = pbCtx,
             mimeType = msg.media?.mimeType,
             resumePositionMs = resumePositionMs,
-            targetPackage = players.firstOrNull()?.packageName,
+            targetPackage = targetPackage,
+            headers = headers,
+            streamToken = streamToken,
         )
     }
 

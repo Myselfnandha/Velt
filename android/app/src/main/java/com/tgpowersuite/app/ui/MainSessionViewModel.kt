@@ -194,6 +194,8 @@ class MainSessionViewModel(application: Application) : AndroidViewModel(applicat
                 username = existingSelf?.username,
                 kind = KIND_SAVED_MESSAGES,
                 unreadCount = existingSelf?.unreadCount ?: 0,
+                isForum = existingSelf?.isForum ?: false,
+                photoId = existingSelf?.photoId,
             )
             val rest = rawDialogs.filterNot { it.chatId == selfUserId }
             return listOf(savedDialog) + rest

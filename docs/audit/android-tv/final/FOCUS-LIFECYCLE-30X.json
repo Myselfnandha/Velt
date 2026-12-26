@@ -1,0 +1,50 @@
+{
+  "init_settings": {
+    "ok": true,
+    "foc": [
+      {
+        "bounds": "[71,238][370,304]",
+        "text": "",
+        "desc": ""
+      }
+    ]
+  },
+  "settings_left_spatial_check": {
+    "tested": true,
+    "still_playback": true,
+    "after_left_foc": [
+      {
+        "bounds": "[71,238][370,304]",
+        "text": "",
+        "desc": ""
+      }
+    ],
+    "passed": true
+  },
+  "passed": 30,
+  "total": 30,
+  "failures": [],
+  "traces_count": 399,
+  "traces_tail": [
+    "12-26 01:23:31.526  4475  4475 D TvFocusTrace: shell_focus hasFocus=true tab=CINEMA",
+    "12-26 01:23:31.559  4475  4475 D TvFocusTrace: tab_changed tab=CINEMA",
+    "12-26 01:23:31.565  4475  4475 D TvFocusTrace: shell_focus hasFocus=false tab=CINEMA",
+    "12-26 01:23:31.565  4475  4475 D TvFocusTrace: shell_focus hasFocus=true tab=CINEMA",
+    "12-26 01:23:31.592  4475  4475 D TvFocusTrace: shell_focus hasFocus=false tab=CINEMA",
+    "12-26 01:23:31.592  4475  4475 D TvFocusTrace: shell_focus hasFocus=true tab=CINEMA",
+    "12-26 01:23:31.592  4475  4475 D TvFocusTrace: restore_header_on_cinema ok=true",
+    "12-26 01:23:34.955  4475  4475 D TvFocusTrace: tab_changed tab=SETTINGS",
+    "12-26 01:23:34.977  4475  4475 D TvFocusTrace: shell_focus hasFocus=false tab=SETTINGS",
+    "12-26 01:23:34.977  4475  4475 D TvFocusTrace: shell_focus hasFocus=true tab=SETTINGS",
+    "12-26 01:23:37.845  4475  4475 D TvFocusTrace: act_back_intercepted down",
+    "12-26 01:23:37.847  4475  4475 D TvFocusTrace: act_back_intercepted up->dispatch",
+    "12-26 01:23:37.847  4475  4475 D TvFocusTrace: tab_back_to_cinema from=SETTINGS",
+    "12-26 01:23:37.875  4475  4475 D TvFocusTrace: shell_focus hasFocus=true tab=CINEMA",
+    "12-26 01:23:37.905  4475  4475 D TvFocusTrace: tab_changed tab=CINEMA",
+    "12-26 01:23:37.911  4475  4475 D TvFocusTrace: shell_focus hasFocus=false tab=CINEMA",
+    "12-26 01:23:37.912  4475  4475 D TvFocusTrace: shell_focus hasFocus=true tab=CINEMA",
+    "12-26 01:23:37.937  4475  4475 D TvFocusTrace: shell_focus hasFocus=false tab=CINEMA",
+    "12-26 01:23:37.937  4475  4475 D TvFocusTrace: shell_focus hasFocus=true tab=CINEMA",
+    "12-26 01:23:37.938  4475  4475 D TvFocusTrace: restore_header_on_cinema ok=true"
+  ]
+}

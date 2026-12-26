@@ -71,6 +71,7 @@ def _mk_staging_msg(msg_id: int, text: str, *, peer, out: bool = False, edited: 
     )
 
 
+# deterministic client fixture backing the live browser sync e2e checks
 class _StagingTelegramClient:
     """In-memory bidirectional Telethon substitute wired into real TelegramSyncCoordinator."""
 
@@ -82,8 +83,6 @@ class _StagingTelegramClient:
         self.messages: dict[int, list[Any]] = {}
         self.unread: dict[int, int] = {}
 
-        # Peer Alpha: Group/DM PeerUser(8001) so UpdateDeleteMessages with chat_id=None tests msg->peer index
-        # Wait: use PeerUser(8001) so both live sends and UpdateDeleteMessages(chat_id=None) work!
         self.alpha_id = 8001
         self.alpha_entity = User(id=self.alpha_id, first_name="Alpha Sync Peer", username="alpha_sync")
         self.beta_id = tg_utils.get_peer_id(PeerChannel(8002))
@@ -201,7 +200,6 @@ class _StagingTelegramClient:
         peer = PeerChannel(8002) if marked == self.beta_id else PeerUser(marked)
         msg = _mk_staging_msg(mid, text, peer=peer, out=True)
         self.messages.setdefault(marked, []).append(msg)
-        # Emit real-time NewMessage right away to test optimistic dedup!
         ent = self.entities[marked]
         await self.dispatch(events.NewMessage, SimpleNamespace(message=msg, chat=ent))
         return msg
@@ -303,21 +301,17 @@ def test_sync_v2_e2e_browser_workflows(staging_env):
         page = context.new_page()
 
         dock = page.locator("#telegram-chat-dock")
-        # Navigate to compiled app on isolated staging server
         page.goto(staging_env.base_url, wait_until="domcontentloaded")
         dock.get_by_text("Alpha Sync Peer").first.wait_for(timeout=15000)
 
-        # Open Alpha chat in DockedTelegramChat
         dock.get_by_text("Alpha Sync Peer").first.click()
         dock.get_by_text("Alpha Msg #100").first.wait_for(timeout=10000)
         dock.locator('[data-testid="sync-health-dot"][data-sync-health="live"]').wait_for(timeout=10000)
 
-        # 1. Load older scrollback (#21..#60) and verify preservation + scroll anchor + jump pill!
         load_older_btn = dock.get_by_role("button", name="Load older messages")
         load_older_btn.click()
         dock.get_by_text("Alpha Msg #21").first.wait_for(timeout=10000)
 
-        # Scroll to top (reading older messages) and verify #21 stays in view when live messages push!
         msg_container = dock.locator("div.overflow-y-auto").first
         msg_container.evaluate("el => { el.scrollTop = 0; el.dispatchEvent(new Event('scroll')); }")
         page.wait_for_timeout(150)
@@ -325,16 +319,13 @@ def test_sync_v2_e2e_browser_workflows(staging_env):
         push_id_1 = push_alpha_new("Live arrival while scrolled up 1")
         push_id_2 = push_alpha_new("Live arrival while scrolled up 2")
 
-        # Older message MUST remain loaded (not overwritten!) and jump pill shows "2 new"!
         dock.get_by_test_id("chat-jump-to-latest").wait_for(timeout=10000)
         assert "2 new" in dock.get_by_test_id("chat-jump-to-latest").inner_text()
         assert dock.get_by_text("Alpha Msg #21").first.is_visible()
 
-        # Click jump pill -> scrolls to latest & clears counter
         dock.get_by_test_id("chat-jump-to-latest").click()
         dock.get_by_text("Live arrival while scrolled up 2").first.wait_for(timeout=10000)
 
-        # 2. Live Edit & Incomplete Delete (chat_id=None attributed via sync_msg_peer_index)
         edited_msg = _mk_staging_msg(push_id_2, "Edited in realtime v2", peer=PeerUser(tg.alpha_id), out=False, edited=True)
         run_on_server(tg.dispatch(events.MessageEdited, SimpleNamespace(message=edited_msg, chat=tg.alpha_entity)))
         dock.get_by_text("Edited in realtime v2").first.wait_for(timeout=10000)
@@ -345,7 +336,6 @@ def test_sync_v2_e2e_browser_workflows(staging_env):
             timeout=10000,
         )
 
-        # 3. Simultaneous optimistic send + live echo deduplicates cleanly to 1 bubble
         composer = dock.locator("textarea").first
         composer.fill("Optimistic Sync Check")
         composer.press("Enter")
@@ -353,7 +343,6 @@ def test_sync_v2_e2e_browser_workflows(staging_env):
         page.wait_for_timeout(200)
         assert dock.get_by_text("Optimistic Sync Check").count() == 1
 
-        # 4. Rapid Chat Switching Race Guard: real server-side 600ms Alpha latency while switching immediately to Beta
         dock.get_by_role("button", name="All Telegram Chats").click()
         dock.get_by_text("Beta Fast Channel").first.wait_for(timeout=10000)
 
@@ -367,13 +356,11 @@ def test_sync_v2_e2e_browser_workflows(staging_env):
         assert dock.get_by_text("Alpha Msg #100").count() == 0
         tg.alpha_delay_s = 0.0
 
-        # 5. Return to Alpha (older scrollback preserved!) & simulate network drop/reconnect burst recovery
         dock.get_by_role("button", name="All Telegram Chats").click()
         dock.get_by_text("Alpha Sync Peer").first.click()
         dock.get_by_text("Beta Msg #24").wait_for(state="detached", timeout=5000)
         dock.get_by_text("Alpha Msg #21").first.wait_for(timeout=10000)
 
-        # Simulate offline -> miss burst -> online recovery triggers sync_resume + reconcile
         context.set_offline(True)
         page.wait_for_timeout(250)
         mid_b1 = tg.next_id; tg.next_id += 1
@@ -387,10 +374,8 @@ def test_sync_v2_e2e_browser_workflows(staging_env):
         context.set_offline(False)
         dock.get_by_text("Offline Missed Burst A").first.wait_for(timeout=15000)
         dock.get_by_text("Offline Missed Burst B").first.wait_for(timeout=15000)
-        # Scrollback MUST STILL BE PRESENT
         assert dock.get_by_text("Alpha Msg #21").first.is_visible()
 
-        # 6. Idle efficiency check: return to chat list (chat closed) -> ZERO polling HTTP requests over 3s!
         dock.get_by_role("button", name="All Telegram Chats").click()
         dock.get_by_text("Beta Fast Channel").first.wait_for(timeout=5000)
         idle_requests: list[str] = []
@@ -425,7 +410,6 @@ def test_sync_v2_adversarial_ui_protocols_and_latency(staging_env):
         dock.get_by_text("Alpha Msg #100").first.wait_for(timeout=10000)
         dock.locator('[data-testid="sync-health-dot"][data-sync-health="live"]').wait_for(timeout=10000)
 
-        # 1. Reverse-order multiple edits: newer v2 (14:20) arrives first, older v1 (14:10) arrives late -> keeps v2!
         mid_edit = tg.next_id
         tg.next_id += 1
         base_msg = _mk_staging_msg(mid_edit, "Edit Base Text", peer=PeerUser(tg.alpha_id))
@@ -456,7 +440,6 @@ def test_sync_v2_adversarial_ui_protocols_and_latency(staging_env):
         assert dock.get_by_text("Edit Revision V2 Final").first.is_visible()
         assert dock.get_by_text("Edit Revision V1 Stale").count() == 0
 
-        # 2. Delete-before-new & delete-before-edit arrival order -> late message/edit MUST NOT resurrect!
         mid_ghost = tg.next_id
         tg.next_id += 1
         run_on_server(
@@ -481,7 +464,6 @@ def test_sync_v2_adversarial_ui_protocols_and_latency(staging_env):
         assert dock.get_by_text("Zombie Message After Delete").count() == 0
         assert dock.get_by_text("Zombie Edit After Delete").count() == 0
 
-        # 3. MTProto degraded health signaled while Socket.IO remains connected -> UI reflects degraded -> recovers to live!
         run_on_server(
             sh_mod.emit_scoped_event(
                 "sync:health_changed",
@@ -497,7 +479,6 @@ def test_sync_v2_adversarial_ui_protocols_and_latency(staging_env):
         )
         dock.locator('[data-testid="sync-health-dot"][data-sync-health="live"]').wait_for(timeout=10000)
 
-        # 4. Stale dialog snapshot vs newer dialog delta: navigate to chat list, start slow refresh, then push newer unread delta
         dock.get_by_role("button", name="All Telegram Chats").click()
         dock.get_by_text("Beta Fast Channel").first.wait_for(timeout=5000)
         beta_btn = dock.locator("button", has_text="Beta Fast Channel").first
@@ -513,7 +494,6 @@ def test_sync_v2_adversarial_ui_protocols_and_latency(staging_env):
         assert beta_btn.get_by_text("1", exact=True).is_visible()
         tg.dialogs_delay_s = 0.0
 
-        # 5. Live end-to-end message delivery latency measurement (25 consecutive messages)
         dock.get_by_text("Alpha Sync Peer").first.click()
         dock.get_by_text("Edit Revision V2 Final").first.wait_for(timeout=10000)
         latencies_ms: list[float] = []
@@ -538,6 +518,7 @@ def test_sync_v2_adversarial_ui_protocols_and_latency(staging_env):
         browser.close()
 
 
+# end-to-end check that legacy records hydrate cleanly alongside new journal entries
 def test_rc3_lossless_journal_and_legacy_hydration_e2e(staging_env):
     """RC3 WS-4 E2E Chromium verification:
     1) Journal-only recovery while /reconcile returns 503 delivers exact 511..4096 chars + Tamil/emoji with 0 hydrations.
@@ -569,7 +550,6 @@ def test_rc3_lossless_journal_and_legacy_hydration_e2e(staging_env):
         dock.get_by_text("Alpha Sync Peer").first.click()
         dock.get_by_text("Alpha Msg #100").first.wait_for(timeout=10000)
 
-        # Seed socket lastAppliedSeq > 0
         seed_id = tg.next_id
         tg.next_id += 1
         seed_msg = _mk_staging_msg(seed_id, "RC3 Seed Msg", peer=PeerUser(tg.alpha_id))
@@ -577,7 +557,6 @@ def test_rc3_lossless_journal_and_legacy_hydration_e2e(staging_env):
         run_on_server(tg.dispatch(events.NewMessage, SimpleNamespace(message=seed_msg, chat=tg.alpha_entity)))
         dock.get_by_text("RC3 Seed Msg").first.wait_for(timeout=10000)
 
-        # 1. Pure lossless journal replay (511, 512, 513, 710, 4096 + Tamil/emoji) while /reconcile returns 503!
         page.route("**/reconcile", lambda route: route.fulfill(status=503, body='{"detail":"FloodWait"}', content_type="application/json"))
         context.set_offline(True)
         page.wait_for_timeout(250)
@@ -596,7 +575,6 @@ def test_rc3_lossless_journal_and_legacy_hydration_e2e(staging_env):
         assert "TAMIL_4096_START தமிழ் உரை ✅🔥🎬" in dock.inner_text()
         assert hydrate_requests == [], f"Lossless replay must emit 0 hydrate requests, saw {hydrate_requests}"
 
-        # 2. Legacy text_truncated: true replay with 503 then 429 Retry-After -> eventual exact hydration!
         legacy_id = tg.next_id
         tg.next_id += 1
         full_legacy_text = "LEGACY_FULL_HEAD_" + ("L" * 680) + "_LEGACY_FULL_TAIL"
@@ -657,7 +635,6 @@ def test_rc3_lossless_journal_and_legacy_hydration_e2e(staging_env):
         dock.get_by_text("_LEGACY_FULL_TAIL").first.wait_for(timeout=15000)
         assert hydrate_attempts["n"] >= 3
 
-        # 3. Complete cached message receiving truncated legacy replay of same/older revision -> preserved & 0 hydrations!
         page.unroute("**/messages/hydrate*")
         hydrate_requests.clear()
         run_on_server(
@@ -686,7 +663,6 @@ def test_rc3_lossless_journal_and_legacy_hydration_e2e(staging_env):
         assert "TRUNCATED_OVERWRITE" not in dock.inner_text()
         assert hydrate_requests == []
 
-        # 4. Newer live edit & deletion arriving while /hydrate is in-flight -> reject stale hydration!
         mid_race_edit = tg.next_id
         tg.next_id += 1
         mid_race_del = tg.next_id
@@ -751,7 +727,7 @@ def test_rc3_lossless_journal_and_legacy_hydration_e2e(staging_env):
             )
         )
         dock.get_by_text("OLD_HYDRATED_BODY_").first.wait_for(timeout=10000)
-        page.wait_for_timeout(100)  # Ensure /hydrate is mid-flight!
+        page.wait_for_timeout(100)
         newer_live = SimpleNamespace(
             **{
                 **_mk_staging_msg(mid_race_edit, "LIVE_NEWER_EDIT_WINS", peer=PeerUser(tg.alpha_id)).__dict__,
@@ -761,12 +737,11 @@ def test_rc3_lossless_journal_and_legacy_hydration_e2e(staging_env):
         )
         run_on_server(tg.dispatch(events.MessageEdited, SimpleNamespace(message=newer_live, chat=tg.alpha_entity)))
         run_on_server(tg.dispatch(events.MessageDeleted, SimpleNamespace(deleted_ids=[mid_race_del], chat_id=None, peer=None)))
-        page.wait_for_timeout(850)  # Allow slow /hydrate response to arrive & be rejected
+        page.wait_for_timeout(850)
         assert "LIVE_NEWER_EDIT_WINS" in dock.inner_text()
         assert "_STALE_HYDRATED_TAIL" not in dock.inner_text()
         assert "_ZOMBIE_TAIL" not in dock.inner_text()
 
-        # 5. Account replacement / logout cancels in-flight /hydrate and clears state!
         mid_cancel = tg.next_id
         tg.next_id += 1
         cancel_body = "SHOULD_ABORT_" + ("C" * 600) + "_AFTER_SWAP_MARKER"

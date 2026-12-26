@@ -21,6 +21,10 @@ FILE_REF_ERRORS = (
 )
 
 
+class RustOnlyPlaybackError(RuntimeError):
+    """Raised when a VLC/media-player request cannot be served by Rust core (no Telethon fallback)."""
+
+
 class SeekEpisode:
     def __init__(self, episode_id: str, chat_id: str, message_id: int):
         self.episode_id = episode_id
@@ -66,6 +70,7 @@ class SeekEpisodeManager:
         self._episodes: Dict[Tuple[str, str, int], SeekEpisode] = {}
 
     def observe(self, chat_id: Union[str, int], message_id: int, offset: int, window_size: int = 1024 * 1024, tenant_id: str = "default") -> SeekEpisode:
+        # evict expired/oldest episodes so long-running servers don't leak seek state
         if len(self._episodes) > 256:
             expired_keys = [k for k, v in self._episodes.items() if v.is_expired(ttl=30.0)]
             for k in expired_keys:
@@ -191,6 +196,43 @@ class StreamEngine:
         self._rust_media_epochs: Dict[Tuple[str, str, str, int, str], int] = {}
         self._worker_loc_cache: Dict[Tuple[Any, ...], Tuple[Any, float]] = {}
         self._worker_latency_ewma: Dict[int, float] = {}
+        self._file_dc_cache: Dict[Tuple[Any, ...], Tuple[int, float]] = {}
+
+    def _get_cached_dc_id(self, media_key: Tuple[Any, ...], doc_id: Optional[int] = None) -> Optional[int]:
+        now_mono = time.monotonic()
+        for key in (media_key, ("doc", int(doc_id)) if doc_id else None):
+            if key is None:
+                continue
+            entry = self._file_dc_cache.get(key)
+            if entry is not None:
+                cached_dc, expires_at = entry
+                if expires_at > now_mono and isinstance(cached_dc, int) and cached_dc > 0:
+                    return cached_dc
+                self._file_dc_cache.pop(key, None)
+        return None
+
+    def _set_cached_dc_id(
+        self,
+        media_key: Tuple[Any, ...],
+        dc_id: Optional[int],
+        doc_id: Optional[int] = None,
+        ttl: float = 3600.0,
+    ) -> None:
+        if not dc_id:
+            return
+        try:
+            dc_int = int(dc_id)
+        except (TypeError, ValueError):
+            return
+        if dc_int <= 0:
+            return
+        now_mono = time.monotonic()
+        if len(self._file_dc_cache) > 4096:
+            self._file_dc_cache = {k: v for k, v in self._file_dc_cache.items() if v[1] > now_mono}
+        expires_at = now_mono + max(1.0, float(ttl))
+        self._file_dc_cache[media_key] = (dc_int, expires_at)
+        if doc_id:
+            self._file_dc_cache[("doc", int(doc_id))] = (dc_int, expires_at)
 
     def _get_chunk_lock(self) -> asyncio.Lock:
         if self._chunk_lock is None:
@@ -305,7 +347,6 @@ class StreamEngine:
         self._seek_generations[key] = gen
         self.seek_episode_manager.observe(norm_cid, int(message_id), new_offset, chunk_size, tenant_id=str(tenant_id or "default"))
 
-        # Bounded eviction for seek generation & read position tracking
         if len(self._seek_generations) > 1024:
             drop_keys = [k for k in list(self._seek_generations.keys())[:256] if k != key]
             for dk in drop_keys:
@@ -314,15 +355,12 @@ class StreamEngine:
             for gkey in [gk for gk in list(self._generation_stop_events.keys()) if gk[0] in drop_keys]:
                 self._generation_stop_events.pop(gkey, None)
 
-        # Invalidate old generation stop events for THIS scoped session
         if prev_gen > 0:
             old_gen_ev = self._generation_stop_events.pop((key, prev_gen), None)
             if old_gen_ev:
                 old_gen_ev.set()
 
-        # Invalidate and safely cancel obsolete in-flight chunk tasks from superseded generations in THIS session
         for ckey, task in list(self._chunk_task_registry.items()):
-            # ckey: (norm_cid, int(message_id), c_offset, session_id, tenant_id, account_id)
             if (
                 len(ckey) >= 3
                 and ckey[0] == norm_cid
@@ -371,7 +409,6 @@ class StreamEngine:
         t_scope = str(tenant_id or "default") if t_uid is not None else None
 
         for mk, stop_events in list(self._active_stop_events.items()):
-            # mk can be (cid, msg_id) or (t_id, cid, msg_id)
             mk_tid = mk[0] if len(mk) == 3 else None
             mk_cid = mk[-2]
             mk_mid = mk[-1]
@@ -397,8 +434,6 @@ class StreamEngine:
         ]:
             self._seek_generations.pop(skey, None)
             self._active_read_positions.pop(skey, None)
-            # Advance Rust media epoch so a restarted stream (gen=0/1) never collides
-            # with the aborted stream's higher generation inside tg-rust-core.
             self._rust_media_epochs[skey] = self._rust_media_epochs.get(skey, 0) + 1
             for gkey in [gk for gk in list(self._generation_stop_events.keys()) if gk[0] == skey]:
                 ev = self._generation_stop_events.pop(gkey, None)
@@ -445,6 +480,14 @@ class StreamEngine:
         t0 = time.time()
         t_admission = t_admission or time.monotonic()
         bytes_sent = 0
+        try:
+            from app.services.rust_bridge import rust_bridge as _rb_init
+            _wire_start = _rb_init.get_telemetry() if hasattr(_rb_init, "get_telemetry") else {}
+        except Exception:
+            _wire_start = {}
+        _wire_start_rust = int(_wire_start.get("chunks_served", 0) or 0)
+        _wire_start_rust_mb = float(_wire_start.get("bytes_delivered_mb", 0.0) or 0.0)
+        _wire_start_py_fb = int(_wire_start.get("python_fallback_chunks", 0) or 0)
         first_chunk_sent = False
         effective_start = start
         orig_cid = str(chat_id).lstrip("-").replace("100", "", 1)
@@ -505,10 +548,8 @@ class StreamEngine:
         if length <= 256 * 1024 or (file_size > 0 and effective_start >= (file_size - 4 * 1024 * 1024)):
             chunk_size = 128 * 1024
         elif is_media_player and is_seek_stream:
-            # SFASE v1.0: 512 KiB seek-aligned chunk size for instant TTFB
             chunk_size = 512 * 1024
         else:
-            # Capped at 512 KiB to stay safely under grammers-mtproto MessageContainer 1 MiB limit.
             chunk_size = 512 * 1024
 
         episode = self.seek_episode_manager.observe(norm_cid, orig_mid, effective_start, chunk_size, tenant_id=str(tenant_id or "default"))
@@ -566,7 +607,6 @@ class StreamEngine:
                     except Exception as rfe:
                         logger.debug(f"Streaming relay switch notice: {rfe}")
 
-        # Resolve media location and DC ID
         try:
             file_info = utils._get_file_info(message.media) if (message and hasattr(message, "media")) else None
         except Exception:
@@ -671,6 +711,13 @@ class StreamEngine:
         if media_key in self._active_stop_events:
             self._active_stop_events[media_key].add(stop_event)
 
+        def _drop_worker_client(bad_client: Any) -> None:
+            nonlocal active_clients
+            if bad_client is client or len(active_clients) <= 1:
+                return
+            remaining = [c for c in active_clients if c is not bad_client]
+            active_clients = remaining if remaining else [client]
+
         async def _download_chunk_from_mtproto(
             target_offset: int,
             target_size: int,
@@ -711,7 +758,6 @@ class StreamEngine:
             access_hash = getattr(target_loc, "access_hash", None)
             file_ref = getattr(target_loc, "file_reference", None)
 
-            # SFASE v1.1: Avoid double TokenBucket throttling when Rust AntiBanPacer handles traffic
             from app.services.rust_bridge import rust_bridge, RustStreamCancelledError
             rust_allowed = (t_uid is None) or bool(app_config.RUST_MULTI_TENANT_ENABLED)
             rust_healthy = bool(rust_allowed and doc_id and access_hash and file_ref and await rust_bridge.is_healthy())
@@ -735,6 +781,7 @@ class StreamEngine:
                 if hasattr(task_obj, "metrics"):
                     task_obj.metrics.t_rate_wait_ms = t_rate_ms
 
+            last_rust_err: Optional[str] = None
             if rust_allowed and doc_id and access_hash and file_ref:
                 def _client_account_idx(c, fallback: int = 0) -> int:
                     slot = getattr(c, "_turbo_slot", None)
@@ -799,7 +846,6 @@ class StreamEngine:
                                 if not auth_ok:
                                     last_rust_err = f"DC {dc_id} auth failed on account {cand_idx}"
                                     break
-                                # Auth budget (30s) is decoupled from GetFile data-fetch budget
                                 rust_budget_deadline = time.monotonic() + rust_total_budget
                                 remaining_budget = rust_budget_deadline - time.monotonic()
                                 t_wire_start = time.monotonic()
@@ -840,8 +886,6 @@ class StreamEngine:
                         except asyncio.CancelledError:
                             if (stop_event.is_set() or gen_stop_event.is_set()) and not is_head_chunk:
                                 raise
-                            # asyncio.wait_for cancellation on timeout raises TimeoutError outside,
-                            # whereas explicit task cancellation propagates CancelledError.
                             raise
                         except RustStreamCancelledError as r_err:
                             logger.debug(
@@ -881,6 +925,12 @@ class StreamEngine:
                         f"STREAM [{clean_name}] Rust chunk fallback at {target_offset:,} "
                         f"(tried {len(rust_candidates)} account(s)): {last_rust_err}"
                     )
+
+            if is_media_player:
+                reason = last_rust_err or ("rust core disabled for tenant" if not rust_allowed else "rust core unavailable")
+                raise RustOnlyPlaybackError(
+                    f"Rust-only VLC playback failed (no Telethon fallback): {reason}"
+                )
 
             from app.services.rust_bridge import rust_bridge
             rust_bridge.python_fallback_chunks += 1
@@ -945,9 +995,11 @@ class StreamEngine:
                         f"STREAM [{clean_name}] Worker client cannot access private channel ({type(priv_err).__name__}). "
                         f"Falling back chunk to primary client immediately."
                     )
+                    bad_worker = worker_client
                     worker_client = client
-                    if len(active_clients) > 1:
-                        active_clients = [client]
+                    target_loc = file_loc
+                    req = GetFileRequest(target_loc, offset=target_offset, limit=target_size)
+                    _drop_worker_client(bad_worker)
                     continue
 
                 except (asyncio.TimeoutError, ConnectionError, BrokenPipeError, OSError, RuntimeError) as conn_err:
@@ -1029,11 +1081,11 @@ class StreamEngine:
                                 f"STREAM [{clean_name}] Worker client encountered file ref mismatch. "
                                 f"Falling back chunk to primary client immediately."
                             )
+                            bad_worker = worker_client
                             worker_client = client
                             target_loc = file_loc
                             req = GetFileRequest(target_loc, offset=target_offset, limit=target_size)
-                            if len(active_clients) > 1:
-                                active_clients = [client]
+                            _drop_worker_client(bad_worker)
                             continue
                         raise RuntimeError(f"File ref refresh limit exceeded for chunk at {target_offset:,}")
                     if get_fresh_message_fn:
@@ -1070,8 +1122,6 @@ class StreamEngine:
                         worker_client = client
                         target_loc = file_loc
                         req = GetFileRequest(target_loc, offset=target_offset, limit=target_size)
-                        if len(active_clients) > 1:
-                            active_clients = [client]
                         continue
                     err_str = f"{type(fe).__name__}: {fe}" if str(fe) else type(fe).__name__
                     if attempt >= 5:
@@ -1240,7 +1290,6 @@ class StreamEngine:
                 if disk_data and len(disk_data) == chunk_size:
                     stream_buffer.push(norm_cid, message_id, c_offset, disk_data, tenant_id=t_uid)
                     return c_idx, disk_data, ChunkTimingMetrics(t_admission=t_admission, source="Disk")
-                # Cancel any still-running wire_task before retrying so we never duplicate an in-flight chunk
                 task_obj.subscribers.discard(request_id)
                 if is_lead and task_obj.wire_task and not task_obj.wire_task.done():
                     task_obj.wire_task.cancel()
@@ -1336,7 +1385,6 @@ class StreamEngine:
 
                 try:
                     while next_to_deliver < total_chunks and not stop_event.is_set() and not gen_stop_event.is_set():
-                        # SFASE v1.1: Scoped superseded generation check
                         if self.get_seek_generation(norm_cid, orig_mid, tenant_id=tenant_id, account_id=account_id, session_id=session_id) > seek_generation:
                             logger.debug(f"STREAM [{clean_name}] Pipelined producer superseded (gen {seek_generation} < active)")
                             break
@@ -1369,8 +1417,6 @@ class StreamEngine:
                                 else ((sum(client_latencies.values()) / len(client_latencies)) if client_latencies else 0.35)
                             )
                             if next_to_deliver == 0:
-                                # Keep 1 in-flight for single account (preserves bandwidth for chunk 0);
-                                # with 2+ healthy accounts, overlap Chunk 0 on fastest + Chunk 1 on idle peer.
                                 allowed_in_flight = 1 if healthy_cnt == 1 else min(2, healthy_cnt)
                             elif next_to_deliver <= 2:
                                 allowed_in_flight = min(dyn_max_in_flight, max(2, 2 * healthy_cnt))
@@ -1505,7 +1551,6 @@ class StreamEngine:
                                         buffered[c_idx] = (data, metrics)
                                         wire_bytes_window += len(data)
                                     if c_idx == 0:
-                                        # Cancel any losing hedged duplicate for chunk 0 immediately
                                         for dup_t, dup_idx in list(in_flight.items()):
                                             if dup_idx == 0 and not dup_t.done():
                                                 dup_t.cancel()
@@ -1540,6 +1585,13 @@ class StreamEngine:
                                     t = asyncio.create_task(fetch_one_chunk(c_idx, retry_client, is_emergency=True))
                                     in_flight[t] = c_idx
                                     in_flight_clients[t] = (id(retry_client), time.time())
+                                except RustOnlyPlaybackError as r_err:
+                                    logger.error(
+                                        f"STREAM [{clean_name}] Chunk {c_idx} fail-closed for Rust-only VLC playback: {r_err}. Terminating stream."
+                                    )
+                                    stop_event.set()
+                                    await queue.put(r_err)
+                                    break
                                 except Exception as e:
                                     if c_idx in buffered:
                                         continue
@@ -1589,7 +1641,6 @@ class StreamEngine:
 
             producer_task = asyncio.create_task(pipelined_chunk_producer())
 
-        # 3. Deliver pre-cached RAM prefix immediately unless already streamed prior to relay warmup
         if cached_prefix and not prefix_delivered:
             first_chunk_sent = True
             logger.info(f"STREAM [{clean_name}] RAM prefix hit: {len(cached_prefix):,}B delivered in {time.time() - t0:.3f}s (0ms TTFB)")
@@ -1644,7 +1695,6 @@ class StreamEngine:
                 bytes_sent += len(chunk)
                 delivered_chunks += 1
 
-                # Periodic throughput progress logging every 5 seconds
                 now = time.time()
                 if (now - last_progress_log) >= 5.0 and bytes_sent > 0:
                     last_progress_log = now
@@ -1661,12 +1711,20 @@ class StreamEngine:
                     buffered_mb = (q_len * chunk_size) / (1024 * 1024)
                     from app.services.rust_bridge import rust_bridge
                     wire_telemetry = rust_bridge.get_telemetry()
+                    wire_rust_total = int(wire_telemetry.get("chunks_served", 0) or 0)
+                    wire_rust_mb_total = float(wire_telemetry.get("bytes_delivered_mb", 0.0) or 0.0)
+                    wire_py_fb_total = int(wire_telemetry.get("python_fallback_chunks", 0) or 0)
+                    wire_avg_ms = wire_telemetry.get("avg_latency_ms", 0.0)
+                    d_rust = max(0, wire_rust_total - _wire_start_rust)
+                    d_rust_mb = max(0.0, wire_rust_mb_total - _wire_start_rust_mb)
+                    d_py_fb = max(0, wire_py_fb_total - _wire_start_py_fb)
                     logger.info(
                         f"STREAM [{clean_name}] Progress: {bytes_sent:,}/{length:,}B ({pct:.1f}%) "
                         f"| Player: {window_player_speed:.2f} MB/s (cum {playback_speed:.2f} MB/s) "
                         f"| Buffer: ~{buffered_mb:.1f}MB ({q_len} chunks) | Del: {delivered_chunks} "
-                        f"| Wire: Rust={wire_telemetry['chunks_served']} ({wire_telemetry['bytes_delivered_mb']}MB, avg {wire_telemetry['avg_latency_ms']}ms) "
-                        f"/ PyFallback={wire_telemetry['python_fallback_chunks']}"
+                        f"| StreamWire(delta): Rust=+{d_rust} (+{d_rust_mb:.2f}MB) / PyFallback=+{d_py_fb} "
+                        f"| GlobalWire(proc): Rust={wire_rust_total} ({wire_rust_mb_total:.2f}MB, avg {wire_avg_ms}ms) "
+                        f"/ PyFallback={wire_py_fb_total}"
                     )
 
             elapsed = max(0.01, time.time() - t0)
@@ -1704,7 +1762,6 @@ class StreamEngine:
                 except (asyncio.TimeoutError, asyncio.CancelledError, Exception):
                     pass
                 if not producer_task.done():
-                    # Retain supervisor reference so GC never collects it pending (RC-002)
                     self._retained_cleanup_tasks.add(producer_task)
                     def _cleanup_done(t):
                         self._retained_cleanup_tasks.discard(t)

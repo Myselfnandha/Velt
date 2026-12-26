@@ -145,11 +145,11 @@ async def wait_for_catch_up_settled(client: Any, *, timeout: float = _DEFAULT_SE
         getattr(client, attr, None) is not None
         for attr in ("_updates_queue", "_message_box", "_updates_handle", "_event_handler_tasks")
     )
+    # mock clients in tests don't expose telethon's internal queue/box attrs, so return right away
     if not has_internals:
         return True, None
 
     deadline = time.monotonic() + max(0.05, float(timeout))
-    # Yield once so `_update_loop` gets a turn to dequeue UpdatesTooLong pushed by catch_up()
     await asyncio.sleep(0)
 
     while time.monotonic() < deadline:
@@ -360,7 +360,6 @@ class AccountSyncSession:
                 snap = self.get_health_snapshot()
                 now_conn = bool(snap["transport_connected"])
 
-                # Detect silent MTProto disconnect -> reconnect (Telethon 1.45 _handle_auto_reconnect bug skips catch_up)
                 if prev_connected is False and now_conn:
                     logger.info(
                         f"Detected silent MTProto transport reconnect (tenant={self.tenant_id}, acct={self.account_id}); triggering recovery"
@@ -423,7 +422,6 @@ class AccountSyncSession:
                 add_handler(fn, ev_builder)
                 registered.append((fn, ev_builder))
 
-        # Enable Telethon catch-up flag on interactive primary clients cleanly
         try:
             setattr(client, "_catch_up", True)
         except Exception:
@@ -862,7 +860,6 @@ class AccountSyncSession:
         if delta_enriched is not None:
             await self._emit_enriched_event("chats:dialog_delta", delta_enriched)
 
-        # Isolate Cinema indexing cleanly AFTER chat delivery succeeds
         self._schedule_isolated_cinema_add(client, msg, canon_cid)
 
     async def notify_local_outgoing(
@@ -963,7 +960,6 @@ class AccountSyncSession:
             self.metrics["dedup_suppressed"] += 1
             return None
 
-        # Edits NEVER increment unread_count (`unread_delta=0`)
         wm = await sync_journal.update_watermarks(
             tenant_id=self.tenant_id,
             account_id=self.account_id,
@@ -1212,7 +1208,6 @@ class TelegramSyncCoordinator:
         cid = id(client)
         tid, aid_str = self._scope_for_client(client, tenant_id=tenant_id, account_id=account_id)
 
-        # Promote pending attach scope once account_id becomes known
         existing_scope = self._client_to_scope.get(cid)
         if existing_scope and existing_scope != (tid, aid_str):
             old_sess = self._sessions.get(existing_scope)
@@ -1238,7 +1233,6 @@ class TelegramSyncCoordinator:
             if resolved_aid is not None and aid_str.startswith("pending_"):
                 new_scope = (tid, str(resolved_aid))
                 if new_scope != (tid, aid_str):
-                    # Migrate pending session key to real authorized Telegram account ID
                     target_sess = self._sessions.get(new_scope)
                     if target_sess is None:
                         session.account_id = str(resolved_aid)

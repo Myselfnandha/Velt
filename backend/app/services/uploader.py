@@ -46,7 +46,7 @@ async def send_file_to_telegram(
     chat_id: Any,
     caption: str = "",
     custom_filename: Optional[str] = None,
-    send_as: str = "auto",  # auto, document, media
+    send_as: str = "auto",
     silent: bool = False,
     progress_callback: Optional[Callable[[int, int], None]] = None,
     status_callback: Optional[Callable[[str, Optional[str]], None]] = None,
@@ -68,15 +68,13 @@ async def send_file_to_telegram(
     mime = detect_mime(file_path, filename=filename_to_use)
     category = categorize_file(mime, filename=filename_to_use)
 
-    # Determine force_document & streaming flags
     if send_as == "document":
         force_document = True
         supports_streaming = False
     elif send_as == "media":
         force_document = False
         supports_streaming = (category == "video")
-    else:  # auto
-        # Photos < 10MB can be sent as photo/media; large videos can stream; rest as document
+    else:
         if category in ("video", "audio"):
             force_document = False
             supports_streaming = (category == "video")
@@ -87,7 +85,7 @@ async def send_file_to_telegram(
             force_document = True
             supports_streaming = False
 
-    # Thumbnail & video metadata extraction so Telegram stores real duration/resolution
+    # send explicit video attrs so telegram shows duration/resolution and allows inline streaming
     thumb_path: Optional[Path] = None
     video_attributes = None
     if category == "video":
@@ -113,7 +111,6 @@ async def send_file_to_telegram(
             except Exception as e:
                 logger.warning(f"Failed to generate thumbnail: {e}")
 
-    # Wrapped progress callback that checks cancellation
     def _safe_progress(current: int, total: int):
         if cancel_event and cancel_event.is_set():
             raise UploadCancelledError("Upload was cancelled by user.")
@@ -126,7 +123,6 @@ async def send_file_to_telegram(
             except Exception as e:
                 logger.debug(f"Progress callback error: {e}")
 
-    # Resolve target chat peer
     target_chat = chat_id
     if isinstance(chat_id, str):
         if chat_id.strip() == "me":
@@ -146,7 +142,6 @@ async def send_file_to_telegram(
         logger.error(f"Could not resolve Telegram entity for '{target_chat}': {e}")
         raise UploadDestinationUnavailableError(f"Destination chat '{target_chat}' is unavailable: {e}")
 
-    # Retry loop for resilience (clean temporary thumbnail only once after all retries conclude)
     attempt = 1
     uploaded_input_file = None
     try:
@@ -154,7 +149,6 @@ async def send_file_to_telegram(
             if cancel_event and cancel_event.is_set():
                 raise UploadCancelledError("Upload cancelled before attempt.")
 
-            # Check pause event
             if pause_event:
                 await pause_event.wait()
 
@@ -164,7 +158,6 @@ async def send_file_to_telegram(
                     f"[Attempt {attempt}/{max_retries}] [force_doc={force_document}, mime={mime}]"
                 )
 
-                # 1. Turbo multi-connection parallel upload chunks to Telegram servers (with zero-copy slice support)
                 if uploaded_input_file is None:
                     uploaded_input_file = await upload_file_turbo(
                         client=client,
@@ -177,7 +170,6 @@ async def send_file_to_telegram(
                         byte_length=byte_length
                     )
 
-                # 2. Dispatch the Telegram message instantly with the uploaded file handle
                 send_kwargs = {
                     "entity": entity,
                     "file": uploaded_input_file,
@@ -200,7 +192,6 @@ async def send_file_to_telegram(
                 if pause_event:
                     await pause_event.wait()
                 logger.info(f"Upload resumed for {filename_to_use}. Resuming upload stream...")
-                # Do not increment attempt count when paused
                 continue
 
             except UploadCooldownError:

@@ -40,6 +40,7 @@ def _is_https_request(request: Request) -> bool:
     if request.url.scheme == "https":
         return True
     trust_proxy = BEHIND_REVERSE_PROXY or os.getenv("TRUST_PROXY_HEADERS", "").lower() in ("1", "true", "yes")
+    # only trust x-forwarded-proto when explicitly behind a reverse proxy
     if trust_proxy:
         proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
         return proto == "https"
@@ -81,7 +82,6 @@ async def register(
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
-    # Register initial device (auto-verify initial registration device)
     device, is_verified, _ = await DeviceService.register_or_resolve_device(
         session=db,
         user_id=user.id,
@@ -90,7 +90,6 @@ async def register(
         auto_verify=True
     )
 
-    # Issue session
     raw_token, _ = await SessionService.create_session(
         session=db,
         user_id=user.id,
@@ -99,7 +98,7 @@ async def register(
 
     SessionService.set_session_cookie(response, raw_token, secure=_is_https_request(request))
 
-    # Auto-adopt legacy Telegram session ONLY when registering the administrator identity
+    # isolate legacy session adoption in a savepoint so failures don't roll back signup
     if user.role == "admin":
         try:
             from app.telegram_client import TelegramClientManager
@@ -172,7 +171,6 @@ async def login(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e))
 
     import app.config as cfg
-    # Respect DEVICE_VERIFICATION_REQUIRED when set; otherwise allow password-verified devices
     device, is_verified, approval_code = await DeviceService.register_or_resolve_device(
         session=db,
         user_id=user.id,
@@ -181,7 +179,6 @@ async def login(
         auto_verify=not cfg.DEVICE_VERIFICATION_REQUIRED
     )
 
-    # Issue session
     raw_token, _ = await SessionService.create_session(
         session=db,
         user_id=user.id,
@@ -197,7 +194,7 @@ async def login(
         session_token=raw_token,
         device_id=str(device.id),
         device_verified=is_verified,
-        approval_code=None  # Security hardening: Code is never returned to the untrusted caller
+        approval_code=None
     )
 
 
@@ -226,8 +223,6 @@ async def get_me(principal: Principal = Depends(get_current_principal)):
         is_admin=principal.is_admin
     )
 
-
-# Passkey routes
 
 @router.post("/passkey/register-options")
 async def passkey_register_options(
@@ -317,5 +312,5 @@ async def passkey_login_verify(
         session_token=raw_token,
         device_id=str(device.id),
         device_verified=is_verified,
-        approval_code=None  # Security hardening: Code is never returned to the untrusted caller
+        approval_code=None
     )

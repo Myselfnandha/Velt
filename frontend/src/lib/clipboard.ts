@@ -10,10 +10,10 @@ export async function safeCopyToClipboard(text: string): Promise<boolean> {
       return true;
     }
   } catch {
-    // Fall through to legacy selection copy on insecure HTTP origins
   }
 
   try {
+    // fallback for plain http lan origins where navigator.clipboard is blocked
     if (typeof document === 'undefined') return false;
     const textarea = document.createElement('textarea');
     textarea.value = text;
@@ -43,7 +43,6 @@ export function writeStorage(key: string, value: string): void {
   try {
     localStorage.setItem(key, value);
   } catch {
-    // Ignore quota or private-mode errors
   }
 }
 
@@ -76,6 +75,5 @@ export function writeJsonStorage(
       localStorage.setItem(key, serialized);
     }
   } catch {
-    // Ignore quota, serialization, or private-mode errors
   }
 }

@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from app.routes import proxy_streaming, proxy_subtitles
 
 
+# wait for the old ffmpeg process to exit on supersede so two encoders dont fight
 @pytest.mark.asyncio
 async def test_transmux_supersede_waits_and_reaps_previous_process():
     """Superseding a transmux stream must set stop_event, kill prev_proc, and await wait()."""
@@ -65,7 +66,6 @@ async def test_transmux_supersede_waits_and_reaps_previous_process():
         resp1 = await proxy_streaming.handle_transmux_stream(chat_id="-100555", message_id=101, request=fake_req, ss=0.0)
         assert '"' not in resp1.headers["Content-Disposition"].split("filename=")[1].strip('"')
 
-        # Second request supersedes first BEFORE first finishes iterating
         resp2 = await proxy_streaming.handle_transmux_stream(chat_id="-100555", message_id=101, request=fake_req, ss=30.0)
         assert procs[0].kill_calls == 1
         assert procs[0].wait_calls >= 1
@@ -124,6 +124,7 @@ async def test_stream_iterator_handle_close_closes_async_generator():
     assert closed is True
 
 
+# closing the client socket mid-stream must aclose the fallback generator to free dc leases
 @pytest.mark.asyncio
 async def test_dl_fallback_gen_is_aclosed_on_disconnect():
     """If turbo_pool fails and /dl/ falls back to stream_engine, fallback_gen must be aclosed on disconnect."""

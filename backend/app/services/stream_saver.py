@@ -121,12 +121,10 @@ class StreamSaverService:
             target_file = scoped_dir / target_file.name
         target_dir = target_file.parent
 
-        # 1. If complete cached file was already assembled by stream_cache_service
         cached_file = stream_cache_service.get_cached_file(str(chat_id), message_id, user_id=user_id)
         if cached_file and cached_file.exists() and cached_file.stat().st_size == total_file_size:
             if not (target_file.exists() and target_file.stat().st_size == total_file_size):
                 try:
-                    # Attempt zero-duplication hardlink first; fallback to copy
                     try:
                         os.link(cached_file, target_file)
                     except Exception:
@@ -138,7 +136,6 @@ class StreamSaverService:
             self._sync_subtitles_to_library(filename, target_dir, user_id=user_id)
             return target_file
 
-        # 2. Check if all discrete 10MB blocks exist on disk
         total_blocks = (total_file_size + BLOCK_SIZE - 1) // BLOCK_SIZE
         for i in range(total_blocks):
             expected = min(BLOCK_SIZE, total_file_size - (i * BLOCK_SIZE))
@@ -167,5 +164,4 @@ class StreamSaverService:
         return None
 
 
-# Global singleton stream saver
 stream_saver_service = StreamSaverService()

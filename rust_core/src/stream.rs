@@ -1,5 +1,6 @@
 use bytes::Bytes;
 use grammers_client::Client;
+use grammers_mtsender::SenderPoolHandle;
 use grammers_tl_types as tl;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -205,8 +206,8 @@ struct InFlightGuard {
 
 impl Drop for InFlightGuard {
     fn drop(&mut self) {
+        // flip active off before broadcasting so waking waiters don't re-subscribe to this entry
         if !self.completed {
-            // Mark inactive synchronously before broadcasting so waking waiters never re-subscribe to this entry
             self.active.store(false, Ordering::Release);
             let active_ptr = Arc::clone(&self.active);
             if let Ok(mut map) = self.in_flight.try_lock() {
@@ -232,6 +233,8 @@ impl Drop for InFlightGuard {
     }
 }
 
+type DcDisconnectCooldownMap = HashMap<AuthedDcKey, std::time::Instant>;
+
 pub struct StreamEngine {
     cache: Arc<ChunkRingCache>,
     bulk_semaphore: Arc<Semaphore>,
@@ -241,9 +244,14 @@ pub struct StreamEngine {
     pacer: Arc<AntiBanPacer>,
     authed_dcs: Arc<RwLock<std::collections::HashSet<AuthedDcKey>>>,
     dc_auth_states: Arc<RwLock<HashMap<DcAuthKey, DcAuthState>>>,
+    dc_disconnect_cooldowns: Arc<RwLock<DcDisconnectCooldownMap>>,
     in_flight: Arc<tokio::sync::Mutex<InFlightMap>>,
     session_generations: Arc<RwLock<SessionGenMap>>,
 }
+
+const DC_DISCONNECT_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(5);
+
+pub use tg_core_common::is_runner_dropped_error;
 
 impl StreamEngine {
     #[allow(dead_code)]
@@ -266,6 +274,7 @@ impl StreamEngine {
             pacer,
             authed_dcs: Arc::new(RwLock::new(std::collections::HashSet::new())),
             dc_auth_states: Arc::new(RwLock::new(HashMap::new())),
+            dc_disconnect_cooldowns: Arc::new(RwLock::new(HashMap::new())),
             in_flight: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             session_generations: Arc::new(RwLock::new(HashMap::new())),
         }
@@ -455,7 +464,6 @@ impl StreamEngine {
     {
         let key: DcAuthKey = (tenant_id.to_string(), account_idx, dc_id);
 
-        // Fast read path
         let maybe_rx = {
             let map = self.dc_auth_states.read().await;
             match map.get(&key) {
@@ -484,7 +492,6 @@ impl StreamEngine {
             return res;
         }
 
-        // Write lock singleflight transition
         let mut rx = {
             let mut map = self.dc_auth_states.write().await;
             let prev_failures = match map.get(&key) {
@@ -616,10 +623,34 @@ impl StreamEngine {
         }
     }
 
+    pub async fn should_disconnect_dc(
+        &self,
+        tenant_id: &str,
+        account_idx: usize,
+        dc_id: i32,
+        is_express: bool,
+        cooldown: std::time::Duration,
+    ) -> bool {
+        let key = (tenant_id.to_string(), account_idx, dc_id, is_express);
+        let now = std::time::Instant::now();
+        let mut map = self.dc_disconnect_cooldowns.write().await;
+        if map.len() > 256 {
+            map.retain(|_, ts| now.duration_since(*ts) < cooldown.saturating_mul(4));
+        }
+        if let Some(last) = map.get(&key) {
+            if now.duration_since(*last) < cooldown {
+                return false;
+            }
+        }
+        map.insert(key, now);
+        true
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn fetch_single_subchunk(
         &self,
         client: &Client,
+        pool_handle: Option<&SenderPoolHandle>,
         tenant_id: &str,
         dc_id: i32,
         doc_id: i64,
@@ -687,10 +718,39 @@ impl StreamEngine {
         let rpc_timeout_secs = if is_express { 10 } else { 20 };
         let t_get_file = std::time::Instant::now();
         let invoke_fut = client.invoke_in_dc(dc_id, &req);
-        let invoke_res =
-            tokio::time::timeout(std::time::Duration::from_secs(rpc_timeout_secs), invoke_fut)
-                .await
-                .map_err(|_| format!("MTProto GetFile timed out after {rpc_timeout_secs}s"))?;
+        let invoke_res = match tokio::time::timeout(
+            std::time::Duration::from_secs(rpc_timeout_secs),
+            invoke_fut,
+        )
+        .await
+        {
+            Ok(r) => r,
+            Err(_) => {
+                tracing::warn!(
+                        "DC {dc_id} GetFile timed out after {rpc_timeout_secs}s (tenant={tenant_id}, account={account_idx}, express={is_express})"
+                    );
+                if let Some(h) = pool_handle {
+                    if self
+                        .should_disconnect_dc(
+                            tenant_id,
+                            account_idx,
+                            dc_id,
+                            is_express,
+                            DC_DISCONNECT_COOLDOWN,
+                        )
+                        .await
+                    {
+                        let sent = h.disconnect_from_dc(dc_id);
+                        tracing::warn!(
+                                "DC {dc_id} stale connection evicted after timeout (sent={sent}, tenant={tenant_id}, account={account_idx}, express={is_express})"
+                            );
+                    }
+                }
+                return Err(format!(
+                    "MTProto GetFile timed out after {rpc_timeout_secs}s"
+                ));
+            }
+        };
 
         let result = match invoke_res {
             Ok(file) => {
@@ -707,23 +767,52 @@ impl StreamEngine {
                 if err_str.contains("AUTH_KEY_UNREGISTERED") {
                     self.clear_authed_dcs(Some(tenant_id), Some(account_idx))
                         .await;
+                    if let Some(h) = pool_handle {
+                        let _ = h.disconnect_from_dc(dc_id);
+                    }
                     self.ensure_dc_authed(client, tenant_id, account_idx, dc_id)
                         .await?;
-                    tokio::time::timeout(
+                    match tokio::time::timeout(
                         std::time::Duration::from_secs(rpc_timeout_secs),
                         client.invoke_in_dc(dc_id, &req),
                     )
                     .await
-                    .map_err(|_| {
-                        format!("MTProto GetFile retry timed out after {rpc_timeout_secs}s")
-                    })?
-                    .map_err(|e2| format!("MTProto GetFile retry error: {e2:?}"))?
+                    {
+                        Ok(Ok(f)) => f,
+                        Ok(Err(e2)) => {
+                            return Err(format!("MTProto GetFile retry error: {e2:?}"));
+                        }
+                        Err(_) => {
+                            if let Some(h) = pool_handle {
+                                if self
+                                    .should_disconnect_dc(
+                                        tenant_id,
+                                        account_idx,
+                                        dc_id,
+                                        is_express,
+                                        DC_DISCONNECT_COOLDOWN,
+                                    )
+                                    .await
+                                {
+                                    let _ = h.disconnect_from_dc(dc_id);
+                                }
+                            }
+                            return Err(format!(
+                                "MTProto GetFile retry timed out after {rpc_timeout_secs}s"
+                            ));
+                        }
+                    }
                 } else if err_str.contains("FLOOD_WAIT") || err_str.contains("FLOOD_PREMIUM_WAIT") {
                     let wait_secs = Self::parse_flood_wait_secs(&err_str).unwrap_or(2);
                     self.pacer
                         .report_flood_wait_scoped(tenant_id, account_idx, wait_secs)
                         .await;
                     return Err(format!("FLOOD_WAIT_{wait_secs}: {err_str}"));
+                } else if is_runner_dropped_error(&err_str) {
+                    tracing::warn!(
+                        "DC {dc_id} SenderPoolRunner dropped during GetFile (tenant={tenant_id}, account={account_idx}, express={is_express}): {err_str}"
+                    );
+                    return Err(format!("MTProto GetFile error: {err_str}"));
                 } else {
                     return Err(format!("MTProto GetFile error: {e:?}"));
                 }
@@ -742,6 +831,37 @@ impl StreamEngine {
     pub async fn fetch_chunk(
         &self,
         client: &Client,
+        tenant_id: &str,
+        dc_id: i32,
+        doc_id: i64,
+        access_hash: i64,
+        file_reference: Vec<u8>,
+        offset: i64,
+        limit: i32,
+        priority: StreamPriority,
+        account_idx: usize,
+    ) -> Result<Bytes, String> {
+        self.fetch_chunk_with_handle(
+            client,
+            None,
+            tenant_id,
+            dc_id,
+            doc_id,
+            access_hash,
+            file_reference,
+            offset,
+            limit,
+            priority,
+            account_idx,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn fetch_chunk_with_handle(
+        &self,
+        client: &Client,
+        pool_handle: Option<&SenderPoolHandle>,
         tenant_id: &str,
         dc_id: i32,
         doc_id: i64,
@@ -774,8 +894,13 @@ impl StreamEngine {
             return Ok(cached);
         }
 
-        // Coalesce identical chunk fetches across High and Bulk lanes to avoid duplicate GetFile RPCs.
-        let sf_key: InFlightKey = (key.clone(), None);
+        // scope singleflight dedup per lane so urgent seeks never inherit a bulk timeout
+        let lane_tag = if matches!(priority, StreamPriority::High) {
+            1usize
+        } else {
+            0usize
+        };
+        let sf_key: InFlightKey = (key.clone(), Some(lane_tag));
 
         let mut leader_guard: Option<InFlightGuard> = None;
         for _attempt in 0..3 {
@@ -827,13 +952,13 @@ impl StreamEngine {
             None => return Err("INFLIGHT_DEDUP_CONTENTION: retries exhausted".to_string()),
         };
 
-        // Capped at 512 KiB per GetFile RPC: grammers-mtproto-0.11.0 MessageContainer::MAXIMUM_SIZE
-        // is 1 MiB, so 1 MiB responses can panic in manual_tl.rs.
+        // cap at 512 KiB because grammers-mtproto 0.11 panics on 1 MiB MessageContainer frames
         let max_sub_chunk = 512 * 1024;
         let fetch_res: Result<Bytes, String> = async {
             let result = if limit <= max_sub_chunk {
                 self.fetch_single_subchunk(
                     client,
+                    pool_handle,
                     tenant_id,
                     dc_id,
                     doc_id,
@@ -855,6 +980,7 @@ impl StreamEngine {
                     sub_limits.push(cur_limit);
                     sub_tasks.push(self.fetch_single_subchunk(
                         client,
+                        pool_handle,
                         tenant_id,
                         dc_id,
                         doc_id,
@@ -1051,6 +1177,7 @@ impl StreamEngine {
             pacer: Arc::clone(&self.pacer),
             authed_dcs: Arc::clone(&self.authed_dcs),
             dc_auth_states: Arc::clone(&self.dc_auth_states),
+            dc_disconnect_cooldowns: Arc::clone(&self.dc_disconnect_cooldowns),
             in_flight: Arc::clone(&self.in_flight),
             session_generations: Arc::clone(&self.session_generations),
         }
@@ -1113,7 +1240,6 @@ mod tests {
         let notified = notify_gen1.notified();
         tokio::pin!(notified);
 
-        // Registering gen 2 must wake gen 1 waiter and mark gen 1 obsolete
         let _notify_gen2 = engine
             .register_session_generation("default", "sess_a", 2)
             .await
@@ -1129,7 +1255,6 @@ mod tests {
             .await
             .is_none());
 
-        // Explicit cancel_session_before(3) must mark gen 2 obsolete
         engine.cancel_session_before("default", "sess_a", 3).await;
         assert!(
             engine
@@ -1159,7 +1284,6 @@ mod tests {
                     }
                 });
                 if i == 0 {
-                    // Cancel first caller mid-handshake
                     tokio::time::timeout(std::time::Duration::from_millis(50), fut)
                         .await
                         .map_err(|_| "caller_0_cancelled".to_string())
@@ -1214,11 +1338,9 @@ mod tests {
             "first caller timed out/cancelled mid-handshake"
         );
 
-        // Wait for detached background handshake to finish
         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
         assert!(engine.is_dc_authed("default", 0, 1).await);
 
-        // Second request must reuse completed auth (zero new handshakes)
         let hs2 = Arc::clone(&handshakes);
         engine
             .ensure_dc_authed_with("default", 0, 1, move || async move {
@@ -1243,12 +1365,47 @@ mod tests {
         assert!(r1.is_err());
         assert!(!engine.is_dc_authed("default", 0, 1).await);
 
-        // Immediate retry must hit backoff without invoking handshake
         let r2 = engine
             .ensure_dc_authed_with("default", 0, 1, || async {
                 panic!("handshake must not run during backoff");
             })
             .await;
         assert!(r2.unwrap_err().contains("auth in backoff"));
+    }
+
+    #[tokio::test]
+    async fn test_dc_disconnect_cooldown_debounces_burst_timeouts() {
+        let pacer = Arc::new(AntiBanPacer::new(10.0, 20.0));
+        let engine = StreamEngine::new(pacer, 8);
+        let cd = std::time::Duration::from_millis(120);
+
+        assert!(engine.should_disconnect_dc("default", 0, 1, true, cd).await);
+        assert!(!engine.should_disconnect_dc("default", 0, 1, true, cd).await);
+        assert!(
+            engine
+                .should_disconnect_dc("default", 0, 1, false, cd)
+                .await
+        );
+        assert!(engine.should_disconnect_dc("default", 0, 4, true, cd).await);
+
+        tokio::time::sleep(std::time::Duration::from_millis(140)).await;
+        assert!(engine.should_disconnect_dc("default", 0, 1, true, cd).await);
+    }
+
+    #[test]
+    fn test_is_runner_dropped_error_matches_grammers_variants() {
+        assert!(is_runner_dropped_error(
+            r#"Dropped("SenderPoolRunner was dropped during retry at send")"#
+        ));
+        assert!(is_runner_dropped_error(
+            r#"Dropped("SenderPoolRunner was dropped at send")"#
+        ));
+        // matches upstream grammers-mtsender typo ("SenderPooLRunner")
+        assert!(is_runner_dropped_error(
+            r#"Dropped("SenderPooLRunner was dropped during retry during receive")"#
+        ));
+        assert!(!is_runner_dropped_error(
+            "MTProto GetFile timed out after 10s"
+        ));
     }
 }

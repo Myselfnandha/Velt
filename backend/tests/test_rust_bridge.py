@@ -258,3 +258,116 @@ async def test_rust_bridge_409_raises_cancelled_without_tripping_circuit():
     assert bridge._consecutive_failures == 0
     assert bridge._is_account_circuit_open(None, 0) is False
 
+
+# tripping the breaker on one flaky dc shouldnt block requests to healthy dcs
+@pytest.mark.asyncio
+async def test_rust_bridge_dc_circuit_breaker_does_not_poison_healthy_dc():
+    bridge = RustBridge()
+    resp_502 = MagicMock()
+    resp_502.status_code = 502
+    resp_502.text = "MTProto GetFile timed out after 10s"
+    resp_ok = MagicMock()
+    resp_ok.status_code = 200
+    resp_ok.content = b"DC4_OK"
+
+    async def _fake_post(url, json=None, timeout=None):
+        if json and json.get("dc_id") == 1 and json.get("account_idx") == 0:
+            return resp_502
+        return resp_ok
+
+    with patch.object(bridge._get_client(), "post", new=AsyncMock(side_effect=_fake_post)) as mock_post:
+        for _ in range(3):
+            assert await bridge.stream_chunk(
+                dc_id=1, doc_id=10, access_hash=20, file_reference=b"\x01", offset=0, limit=1024, account_idx=0
+            ) is None
+        assert mock_post.call_count == 3
+        assert bridge._is_dc_circuit_open(None, 0, 1) is True
+        assert bridge._is_dc_circuit_open(None, 0, 4) is False
+        assert bridge._is_dc_circuit_open(None, 1, 1) is False
+
+        mock_post.reset_mock()
+        assert await bridge.stream_chunk(
+            dc_id=1, doc_id=10, access_hash=20, file_reference=b"\x01", offset=0, limit=1024, account_idx=0
+        ) is None
+        assert mock_post.call_count == 0
+
+        assert await bridge.stream_chunk(
+            dc_id=4, doc_id=11, access_hash=21, file_reference=b"\x02", offset=0, limit=1024, account_idx=0
+        ) == b"DC4_OK"
+        assert await bridge.stream_chunk(
+            dc_id=1, doc_id=10, access_hash=20, file_reference=b"\x01", offset=0, limit=1024, account_idx=1
+        ) == b"DC4_OK"
+        assert mock_post.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_rust_bridge_sender_pool_runner_dropped_invalidates_dc_auth():
+    bridge = RustBridge()
+    bridge._authed_dcs.add(("default", 0, 1))
+    bridge._authed_dcs.add(("default", 0, 4))
+
+    mock_resp = MagicMock()
+    mock_resp.status_code = 502
+    mock_resp.text = 'Dropped("SenderPoolRunner was dropped during retry at send")'
+
+    with patch.object(bridge._get_client(), "post", new=AsyncMock(return_value=mock_resp)), \
+         patch.object(bridge, "_schedule_session_registration") as mock_reg:
+        data = await bridge.stream_chunk(
+            dc_id=1, doc_id=10, access_hash=20, file_reference=b"\x01", offset=0, limit=1024, account_idx=0
+        )
+        assert data is None
+        assert ("default", 0, 1) not in bridge._authed_dcs
+        assert ("default", 0, 4) in bridge._authed_dcs
+        mock_reg.assert_called_once()
+
+
+def test_rust_bridge_telemetry_snapshot_and_delta():
+    bridge = RustBridge()
+    bridge.chunks_requested = 10
+    bridge.chunks_completed = 8
+    bridge.bytes_delivered = 4 * 1024 * 1024
+    bridge.python_fallback_chunks = 5
+    bridge.total_latency_ms = 8000.0
+    bridge.last_latency_ms = 1000.0
+
+    baseline = bridge.get_telemetry_snapshot()
+    bridge.chunks_requested += 3
+    bridge.chunks_completed += 2
+    bridge.chunks_timed_out += 1
+    bridge.bytes_delivered += 1024 * 1024
+    bridge.python_fallback_chunks += 1
+    bridge.total_latency_ms += 1000.0
+    bridge.last_latency_ms = 600.0
+
+    delta = bridge.get_telemetry_delta(baseline)
+    assert delta["chunks_requested"] == 3
+    assert delta["chunks_completed"] == 2
+    assert delta["chunks_served"] == 2
+    assert delta["chunks_timed_out"] == 1
+    assert delta["bytes_delivered"] == 1024 * 1024
+    assert delta["bytes_delivered_mb"] == 1.0
+    assert delta["python_fallback_chunks"] == 1
+    assert delta["avg_latency_ms"] == 500.0
+    assert delta["last_latency_ms"] == 600.0
+    cum = bridge.get_telemetry()
+    assert cum["chunks_completed"] == 10
+    assert cum["python_fallback_chunks"] == 6
+
+
+def test_rust_bridge_on_network_reconnected_clears_state():
+    bridge = RustBridge()
+    bridge._authed_dcs.add(("default", 0, 1))
+    bridge._cached_healthy = True
+    bridge._last_health_time = 999.0
+    bridge.trip_circuit(15.0)
+    bridge._trip_dc_circuit(None, 0, 1, 15.0)
+
+    bridge.on_network_reconnected()
+
+    assert bridge._circuit_broken_until == 0.0
+    assert bridge._dc_circuits == {}
+    assert bridge._dc_failures == {}
+    assert bridge._authed_dcs == set()
+    assert bridge._cached_healthy is False
+    assert bridge._last_health_time == 0.0
+

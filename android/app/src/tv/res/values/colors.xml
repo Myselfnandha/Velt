@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- TV Boot Splash (matches Onyx Dark bgRoot #090A0C for zero white flash) -->
+    <color name="tv_splash_bg">#090A0C</color>
+
     <!-- TV Canvas / Surface (Clean Daylight 10-Foot UI) -->
     <color name="tv_bg">#F5F7FA</color>
     <color name="tv_surface">#FFFFFF</color>

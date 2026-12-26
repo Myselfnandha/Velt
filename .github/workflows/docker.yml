@@ -1,9 +1,17 @@
 name: Docker
 
-'on':
+on:
   push:
+    branches: [ main ]
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - 'rust_core/**'
+      - 'Dockerfile'
+      - 'docker-compose*'
+      - '.github/workflows/docker.yml'
     tags:
-    - v*
+      - 'v*'
   workflow_dispatch:
 
 permissions:

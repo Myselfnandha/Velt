@@ -10,32 +10,22 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
 
-# Ensure backend directory is in sys.path
 BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 from app.db.base import Base
-import app.db.models  # Register all models
+import app.db.models
 from app.db.session import DATABASE_URL
 
-# this is the Alembic Config object, which provides
-# access to the values within the .ini file in use.
 config = context.config
 
-# Dynamically set sqlalchemy.url from our application config
 config.set_main_option("sqlalchemy.url", DATABASE_URL)
 
-# Interpret the config file for Python logging.
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 target_metadata = Base.metadata
-
-# other values from the config, defined by the needs of env.py,
-# can be acquired:
-# my_important_option = config.get_main_option("my_important_option")
-# ... etc.
 
 
 def run_migrations_offline() -> None:
@@ -64,8 +54,9 @@ def run_migrations_offline() -> None:
 
 def do_run_migrations(connection: Connection) -> None:
     is_postgres = connection.dialect.name == "postgresql"
-    lock_id = 894723894723  # Dedicated 64-bit advisory lock key to prevent concurrent migration races across overlapping container deploys
+    lock_id = 894723894723
 
+    # serialize concurrent neon/postgres deploys so only one runs migrations
     if is_postgres:
         connection.execute(text(f"SELECT pg_advisory_lock({lock_id})"))
 
@@ -76,13 +67,17 @@ def do_run_migrations(connection: Connection) -> None:
 
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():
-            # If tables were pre-created by create_all but alembic_version is not set, stamp initial revision
+            # legacy db already has tables from create_all, stamp it instead of re-creating
             if "app_users" in table_names and "alembic_version" not in table_names:
-                context.stamp(context.script, "ae9b4dcc8a72")
+                from alembic.script import ScriptDirectory
+                script_dir = ScriptDirectory.from_config(config)
+                context.get_context().stamp(script_dir, "ae9b4dcc8a72")
             else:
                 context.run_migrations()
+        if connection.in_transaction():
+            connection.commit()
     except Exception:
-        if is_postgres:
+        if connection.in_transaction():
             try:
                 connection.rollback()
             except Exception:

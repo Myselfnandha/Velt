@@ -66,10 +66,11 @@ def get_update_preferences() -> Dict[str, bool]:
             raw = json.loads(p.read_text(encoding="utf-8"))
             return {
                 "include_minor": bool(raw.get("include_minor", False)),
-                "include_beta": bool(raw.get("include_beta", False)),
+                "include_beta": False,
             }
         except Exception:
             pass
+    # default to major-only stable updates when preferences file is missing or unreadable
     return {"include_minor": False, "include_beta": False}
 
 
@@ -82,8 +83,7 @@ def set_update_preferences(
     prefs = get_update_preferences()
     if include_minor is not None:
         prefs["include_minor"] = bool(include_minor)
-    if include_beta is not None:
-        prefs["include_beta"] = bool(include_beta)
+    prefs["include_beta"] = False
     p = _prefs_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(prefs, indent=2), encoding="utf-8")
@@ -156,13 +156,13 @@ def is_release_eligible(
     include_minor: bool = False,
     include_beta: bool = False,
 ) -> bool:
-    """Applies channel policy: major-only stable by default, optional minor and beta."""
+    """Applies channel policy: major-only stable by default, optional minor (beta disabled)."""
     if not latest:
         return False
     l_core, l_stable_flag, _ = parse_semver(latest)
     c_core, _, _ = parse_semver(current)
     effective_prerelease = bool(is_prerelease or l_stable_flag == 0)
-    if effective_prerelease and not include_beta:
+    if effective_prerelease:
         return False
     if not is_newer_version(latest, current):
         return False
@@ -425,7 +425,7 @@ async def check_for_update(
     """Checks GitHub Releases for a newer version, using a 5-minute TTL cache."""
     prefs = get_update_preferences()
     eff_minor = prefs["include_minor"] if include_minor is None else bool(include_minor)
-    eff_beta = prefs["include_beta"] if include_beta is None else bool(include_beta)
+    eff_beta = False
     cache_key = (eff_minor, eff_beta)
 
     now = time.monotonic()
@@ -441,15 +441,11 @@ async def check_for_update(
     platform_name = detect_platform()
     arch = detect_arch()
     docker_env = is_docker()
-    api_url = (
-        f"https://api.github.com/repos/{config.GITHUB_REPO}/releases?per_page=15"
-        if eff_beta
-        else f"https://api.github.com/repos/{config.GITHUB_REPO}/releases/latest"
-    )
+    api_url = f"https://api.github.com/repos/{config.GITHUB_REPO}/releases/latest"
 
     headers = {
         "Accept": "application/vnd.github+json",
-        "User-Agent": f"Velt-Updater/{current_version}",
+        "User-Agent": f"TPotG-Updater/{current_version}",
     }
 
     async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
@@ -913,7 +909,7 @@ def trigger_restart(
     }
 
 
-def _install_source_git() -> Dict[str, Any]:
+def _install_source_git(latest_version: Optional[str] = None) -> Dict[str, Any]:
     """Updates a git source checkout via `git pull --ff-only` and refreshes changed lockfiles."""
     repo_root = Path(config.ROOT_DIR)
     try:
@@ -922,37 +918,17 @@ def _install_source_git() -> Dict[str, Any]:
             cwd=str(repo_root),
             capture_output=True,
             text=True,
-            timeout=30,
+            timeout=15,
         )
-    except Exception as exc:
-        return {
-            "status": "error",
-            "install_method": "source_git",
-            "restart_required": False,
-            "can_restart_now": False,
-            "message": f"Failed to inspect git working tree: {exc}",
-        }
+        if status_proc.returncode == 0 and (status_proc.stdout or "").strip():
+            return {
+                "status": "dirty_working_tree",
+                "install_method": "source_git",
+                "restart_required": False,
+                "can_restart_now": False,
+                "message": "Working tree has uncommitted changes. Commit or stash them before updating.",
+            }
 
-    if status_proc.returncode != 0:
-        err = (status_proc.stderr or status_proc.stdout or "").strip()
-        return {
-            "status": "error",
-            "install_method": "source_git",
-            "restart_required": False,
-            "can_restart_now": False,
-            "message": f"git status failed: {err}",
-        }
-
-    if (status_proc.stdout or "").strip():
-        return {
-            "status": "dirty_working_tree",
-            "install_method": "source_git",
-            "restart_required": False,
-            "can_restart_now": False,
-            "message": "Working tree has uncommitted changes. Commit or stash them before updating.",
-        }
-
-    try:
         before_proc = subprocess.run(
             ["git", "rev-parse", "HEAD"],
             cwd=str(repo_root),
@@ -1070,13 +1046,21 @@ def _install_source_git() -> Dict[str, Any]:
         "helper_script": None,
     })
 
-    base_msg = (
-        "Git source checkout updated via fast-forward pull."
-        if updated_commits
-        else "Git source checkout is already up to date with tracking branch."
-    )
-    if dep_notes:
-        base_msg = f"{base_msg} {' '.join(dep_notes)}"
+    if updated_commits:
+        base_msg = "Git source checkout updated via fast-forward pull."
+        if dep_notes:
+            base_msg = f"{base_msg} {' '.join(dep_notes)}"
+        message = f"{base_msg} Restart now or later to apply."
+    elif latest_version and is_newer_version(latest_version, config.APP_VERSION):
+        clean_latest = latest_version.lstrip("vV")
+        clean_current = config.APP_VERSION.lstrip("vV")
+        message = (
+            f"Git source checkout is already at the latest commit. "
+            f"Restart the app/server to load v{clean_latest} (currently running v{clean_current})."
+        )
+    else:
+        base_msg = "Git source checkout is already up to date with tracking branch."
+        message = f"{base_msg} Restart now or later to apply."
     return {
         "status": "installed",
         "install_method": "source_git",
@@ -1085,11 +1069,14 @@ def _install_source_git() -> Dict[str, Any]:
         "relaunch_cmd": relaunch_cmd,
         "helper_status": "source_git",
         "updated_commits": updated_commits,
-        "message": f"{base_msg} Restart now or later to apply.",
+        "message": message,
     }
 
 
-async def install_update() -> Dict[str, Any]:
+async def install_update(
+    include_minor: Optional[bool] = None,
+    include_beta: Optional[bool] = None,
+) -> Dict[str, Any]:
     """Downloads, verifies SHA256, and triggers platform-appropriate update installation."""
     if is_docker():
         return {
@@ -1099,7 +1086,11 @@ async def install_update() -> Dict[str, Any]:
             "command": DOCKER_PULL_COMMAND,
         }
 
-    info = await check_for_update(force=True)
+    info = await check_for_update(
+        force=True,
+        include_minor=include_minor,
+        include_beta=False,
+    )
     if not info.get("update_available"):
         return {
             "status": "up_to_date",
@@ -1109,7 +1100,7 @@ async def install_update() -> Dict[str, Any]:
         }
 
     if info.get("install_method") == "source_git":
-        return _install_source_git()
+        return _install_source_git(latest_version=info.get("latest_version"))
 
     asset = info.get("asset")
     if not asset or not asset.get("url"):
@@ -1130,7 +1121,7 @@ async def install_update() -> Dict[str, Any]:
     asset_name = Path(str(asset["name"])).name
     asset_path = tmp_dir / asset_name
 
-    headers = {"User-Agent": f"Velt-Updater/{config.APP_VERSION}"}
+    headers = {"User-Agent": f"TPotG-Updater/{config.APP_VERSION}"}
     try:
         async with httpx.AsyncClient(timeout=120.0, follow_redirects=True, headers=headers) as client:
             await _download_file(client, asset_url, asset_path)

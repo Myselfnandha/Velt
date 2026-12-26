@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { ChatItem, CinemaVideo } from '@/types';
+import type { ChatItem, CinemaVideo, ForumTopicItem } from '@/types';
 import { api } from '@/services/api';
 import { useApp } from '@/context/AppContext';
 import type { TelegramTargetInfo } from '@/lib/linkUtils';
@@ -16,9 +16,11 @@ import {
   Bookmark,
   Bot,
   Check,
+  ChevronDown,
   ChevronRight,
   Compass,
   Hash,
+  Layers,
   Loader2,
   Maximize2,
   MessageSquare,
@@ -36,7 +38,9 @@ import {
 interface DockedChannelPickerProps {
   selectedChat?: ChatItem;
   selectedChatId?: string | number;
+  selectedTopicId?: number | null;
   onSelect: (chat: ChatItem) => void;
+  onSelectTopic?: (chat: ChatItem, topicId: number | null, topicTitle?: string) => void;
   onClose?: () => void;
   onPlayVideo?: (video: CinemaVideo, forceBrowser?: boolean) => void;
   onPlayVlc?: (video: CinemaVideo) => void;
@@ -60,7 +64,9 @@ const readStoredDockWidth = (): number | null => {
 export const DockedChannelPicker: React.FC<DockedChannelPickerProps> = ({
   selectedChat,
   selectedChatId,
+  selectedTopicId,
   onSelect,
+  onSelectTopic,
   onClose,
   onPlayVideo,
   onPlayVlc,
@@ -90,6 +96,15 @@ export const DockedChannelPicker: React.FC<DockedChannelPickerProps> = ({
   const [resolvingTarget, setResolvingTarget] = useState(false);
   const [resolveError, setResolveError] = useState<string | null>(null);
   const [activeConversation, setActiveConversation] = useState<ChatItem | null>(null);
+  const [expandedForumIds, setExpandedForumIds] = useState<Set<string>>(() => new Set());
+  const [topicsByChatId, setTopicsByChatId] = useState<Record<string, ForumTopicItem[]>>({});
+  const [topicsLoadingByChatId, setTopicsLoadingByChatId] = useState<Record<string, boolean>>({});
+  const [topicsErrorByChatId, setTopicsErrorByChatId] = useState<Record<string, string | null>>({});
+  const [activeTopic, setActiveTopic] = useState<{
+    chatId: string;
+    topicId: number | null;
+    title?: string;
+  } | null>(null);
   const [pendingJumpTarget, setPendingJumpTarget] = useState<{
     chatId: string | number;
     messageId: number;
@@ -155,14 +170,12 @@ export const DockedChannelPicker: React.FC<DockedChannelPickerProps> = ({
   }, []);
 
   useEffect(() => {
-    // Only engage focus trapping/restoration when rendered as mobile/tablet overlay (< 1024px)
     if (!isMobileOverlay) return;
 
     triggerElementRef.current = (document.activeElement && document.activeElement !== document.body)
       ? (document.activeElement as HTMLElement)
       : document.querySelector<HTMLElement>('button[aria-label="Open Channels & Chats Sidebar"]');
 
-    // Focus initial element inside drawer
     const timer = setTimeout(() => {
       if (searchInputRef.current) {
         searchInputRef.current.focus();
@@ -224,6 +237,40 @@ export const DockedChannelPicker: React.FC<DockedChannelPickerProps> = ({
     };
   }, [isMobileOverlay, onClose]);
 
+  const fetchForumTopics = useCallback(async (chatId: string | number, force = false) => {
+    const key = String(chatId);
+    if (!force && Object.prototype.hasOwnProperty.call(topicsByChatId, key)) {
+      return;
+    }
+    setTopicsLoadingByChatId((prev) => ({ ...prev, [key]: true }));
+    setTopicsErrorByChatId((prev) => ({ ...prev, [key]: null }));
+    try {
+      const list = await api.getChatTopics(chatId);
+      setTopicsByChatId((prev) => ({ ...prev, [key]: Array.isArray(list) ? list : [] }));
+    } catch (err: any) {
+      setTopicsErrorByChatId((prev) => ({
+        ...prev,
+        [key]: err?.message || 'Failed to load topics.',
+      }));
+    } finally {
+      setTopicsLoadingByChatId((prev) => ({ ...prev, [key]: false }));
+    }
+  }, [topicsByChatId]);
+
+  const toggleForumExpanded = useCallback((chat: ChatItem) => {
+    const key = String(chat.id);
+    setExpandedForumIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+        void fetchForumTopics(chat.id, false);
+      }
+      return next;
+    });
+  }, [fetchForumTopics]);
+
   const loadChats = useCallback(async (forceRefresh = false) => {
     setLoading(true);
     setLoadError(null);
@@ -231,13 +278,32 @@ export const DockedChannelPicker: React.FC<DockedChannelPickerProps> = ({
     try {
       const data = await api.getChats(forceRefresh);
       chatSyncStore.setDialogs(data, fetchStartedAt);
-      setLocalChatsFallback(chatSyncStore.getDialogs());
+      const nextDialogs = chatSyncStore.getDialogs();
+      setLocalChatsFallback(nextDialogs);
+      setActiveConversation((cur) => {
+        if (!cur) return cur;
+        const fresh = nextDialogs.find((c) => String(c.id) === String(cur.id));
+        return fresh ? { ...cur, ...fresh } : cur;
+      });
+      if (forceRefresh) {
+        const expandedKeys = Array.from(expandedForumIds);
+        setTopicsByChatId((prev) => {
+          const retained: Record<string, ForumTopicItem[]> = {};
+          for (const k of expandedKeys) {
+            if (prev[k]) retained[k] = prev[k];
+          }
+          return retained;
+        });
+        for (const k of expandedKeys) {
+          void fetchForumTopics(k, true);
+        }
+      }
     } catch (e: any) {
       setLoadError(e?.message || 'Failed to load chats.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [expandedForumIds, fetchForumTopics]);
 
   useEffect(() => {
     let active = true;
@@ -368,7 +434,16 @@ export const DockedChannelPicker: React.FC<DockedChannelPickerProps> = ({
 
   const handleOpenChat = (chat: ChatItem) => {
     setPendingJumpTarget(null);
+    setActiveTopic(null);
     onSelect(chat);
+    setActiveConversation(chat);
+  };
+
+  const handleOpenTopic = (chat: ChatItem, topicId: number | null, topicTitle?: string) => {
+    setPendingJumpTarget(null);
+    setActiveTopic({ chatId: String(chat.id), topicId, title: topicTitle });
+    onSelect(chat);
+    onSelectTopic?.(chat, topicId, topicTitle);
     setActiveConversation(chat);
   };
 
@@ -454,7 +529,6 @@ export const DockedChannelPicker: React.FC<DockedChannelPickerProps> = ({
 
   return (
     <>
-      {/* Mobile/Tablet Backdrop */}
       {onClose && (
         <div
           className="fixed inset-0 bg-black/60 backdrop-blur-xs z-40 lg:hidden"
@@ -494,7 +568,6 @@ export const DockedChannelPicker: React.FC<DockedChannelPickerProps> = ({
           )}
           {activeConversation ? (
             <div className="flex-1 min-h-0 flex gap-1.5 overflow-hidden">
-              {/* Left Quick-Access Chat Icon Rail */}
               <div
                 aria-label="Quick switch chats"
                 className="w-12 shrink-0 flex flex-col items-center gap-2 py-1.5 px-1.5 border-r border-border/50 overflow-y-auto scrollbar-none"
@@ -541,6 +614,7 @@ export const DockedChannelPicker: React.FC<DockedChannelPickerProps> = ({
                         {getChatIcon(railChat.type)}
                         {railChat.photo_url && (
                           <img
+                            key={railChat.photo_url}
                             src={railChat.photo_url}
                             alt=""
                             className="absolute inset-0 w-full h-full object-cover"
@@ -563,7 +637,6 @@ export const DockedChannelPicker: React.FC<DockedChannelPickerProps> = ({
                 })}
               </div>
 
-              {/* Active Chat Screen */}
               <div className="flex-1 min-w-0 min-h-0 flex flex-col">
                 <ErrorBoundary
                   compact
@@ -571,8 +644,10 @@ export const DockedChannelPicker: React.FC<DockedChannelPickerProps> = ({
                   onReset={() => setActiveConversation(null)}
                 >
                   <DockedTelegramChat
-                    key={String(activeConversation.id)}
+                    key={`${String(activeConversation.id)}:${activeTopic?.chatId === String(activeConversation.id) ? (activeTopic.topicId ?? 'all') : 'all'}`}
                     chat={activeConversation}
+                    topicId={activeTopic?.chatId === String(activeConversation.id) ? activeTopic.topicId : null}
+                    topicTitle={activeTopic?.chatId === String(activeConversation.id) ? activeTopic.title : undefined}
                     allChats={chats}
                     showBackButton={false}
                     onBackToChats={() => {
@@ -600,7 +675,6 @@ export const DockedChannelPicker: React.FC<DockedChannelPickerProps> = ({
             </div>
           ) : (
             <>
-              {/* Unified Telegram Chats Header */}
               <div className="flex items-center justify-between pb-1.5 border-b border-border/50 shrink-0 px-0.5">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <Send className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
@@ -765,24 +839,27 @@ export const DockedChannelPicker: React.FC<DockedChannelPickerProps> = ({
                       ((currentId === 'me' || currentId === 'self') && chat.type === 'saved_messages') ||
                       String(chat.id).replace(/^-100/, '').replace(/^-/, '') === String(currentId).replace(/^-100/, '').replace(/^-/, '');
                     const isUnread = Boolean(chat.unread_count && chat.unread_count > 0);
-                    return (
-                      <button
-                        key={chat.id}
-                        type="button"
-                        onClick={() => handleOpenChat(chat)}
-                        className={`group w-full text-left p-1.5 rounded-lg flex items-center justify-between gap-2 transition-all cursor-pointer ${
-                          isSelected
-                            ? 'bg-primary/15 text-foreground border-l-2 border-primary shadow-2xs'
-                            : isUnread
-                              ? 'bg-sky-500/[0.08] hover:bg-sky-500/[0.14] border-l-2 border-sky-400/80 text-foreground'
-                              : 'hover:bg-accent/50 text-muted-foreground hover:text-foreground'
-                        }`}
-                      >
+                    const isForum = Boolean(chat.is_forum);
+                    const chatKey = String(chat.id);
+                    const isForumExpanded = isForum && expandedForumIds.has(chatKey);
+                    const forumTopics = isForum ? topicsByChatId[chatKey] || [] : [];
+                    const isTopicsLoading = isForum && Boolean(topicsLoadingByChatId[chatKey]);
+                    const topicsError = isForum ? topicsErrorByChatId[chatKey] : null;
+                    const currentTopicForChat: number | null | undefined =
+                      isSelected && selectedTopicId !== undefined
+                        ? selectedTopicId
+                        : activeTopic?.chatId === chatKey
+                          ? activeTopic.topicId
+                          : undefined;
+
+                    const rowInner = (
+                      <>
                         <div className="flex items-center gap-2 min-w-0">
                           <div className="relative w-7 h-7 rounded-full bg-accent flex items-center justify-center shrink-0 overflow-hidden">
                             {getChatIcon(chat.type)}
                             {chat.photo_url && (
                               <img
+                                key={chat.photo_url}
                                 src={chat.photo_url}
                                 alt=""
                                 className="absolute inset-0 w-full h-full object-cover"
@@ -806,7 +883,15 @@ export const DockedChannelPicker: React.FC<DockedChannelPickerProps> = ({
                               )}
                             </div>
                             <div className="text-[11px] text-muted-foreground truncate">
-                              {chat.username ? `@${chat.username}` : chat.type === 'user' ? 'Direct Chat' : chat.type === 'contact' ? 'Contact' : chat.type.replace('_', ' ')}
+                              {chat.username
+                                ? `@${chat.username}`
+                                : isForum
+                                  ? 'Forum Group'
+                                  : chat.type === 'user'
+                                    ? 'Direct Chat'
+                                    : chat.type === 'contact'
+                                      ? 'Contact'
+                                      : chat.type.replace('_', ' ')}
                             </div>
                           </div>
                         </div>
@@ -818,9 +903,145 @@ export const DockedChannelPicker: React.FC<DockedChannelPickerProps> = ({
                             </span>
                           ) : null}
                           {isSelected && <Check className="w-3.5 h-3.5 text-primary" />}
-                          <ChevronRight className="w-3 h-3 text-muted-foreground/60 opacity-0 group-hover:opacity-100 transition-opacity" />
+                          {!isForum && (
+                            <ChevronRight className="w-3 h-3 text-muted-foreground/60 opacity-0 group-hover:opacity-100 transition-opacity" />
+                          )}
                         </div>
-                      </button>
+                      </>
+                    );
+
+                    if (!isForum) {
+                      return (
+                        <button
+                          key={chat.id}
+                          type="button"
+                          onClick={() => handleOpenChat(chat)}
+                          className={`group w-full text-left p-1.5 rounded-lg flex items-center justify-between gap-2 transition-all cursor-pointer ${
+                            isSelected
+                              ? 'bg-primary/15 text-foreground border-l-2 border-primary shadow-2xs'
+                              : isUnread
+                                ? 'bg-sky-500/[0.08] hover:bg-sky-500/[0.14] border-l-2 border-sky-400/80 text-foreground'
+                                : 'hover:bg-accent/50 text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          {rowInner}
+                        </button>
+                      );
+                    }
+
+                    return (
+                      <div key={chat.id} className="space-y-0.5">
+                        <div
+                          className={`group w-full rounded-lg flex items-center justify-between gap-1 transition-all ${
+                            isSelected
+                              ? 'bg-primary/15 text-foreground border-l-2 border-primary shadow-2xs'
+                              : isUnread
+                                ? 'bg-sky-500/[0.08] hover:bg-sky-500/[0.14] border-l-2 border-sky-400/80 text-foreground'
+                                : 'hover:bg-accent/50 text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleOpenChat(chat)}
+                            className="flex-1 min-w-0 text-left p-1.5 pr-0.5 flex items-center justify-between gap-2 cursor-pointer"
+                          >
+                            {rowInner}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleForumExpanded(chat);
+                            }}
+                            aria-expanded={isForumExpanded}
+                            aria-label={`${isForumExpanded ? 'Collapse' : 'Expand'} topics for ${chat.name}`}
+                            title={isForumExpanded ? 'Collapse topics' : 'Show forum topics'}
+                            className="h-7 w-7 mr-0.5 shrink-0 rounded-md flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-background/60 transition-colors cursor-pointer"
+                          >
+                            {isTopicsLoading ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                            ) : isForumExpanded ? (
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            ) : (
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
+
+                        {isForumExpanded && (
+                          <div
+                            role="group"
+                            aria-label={`Topics in ${chat.name}`}
+                            className="ml-4 pl-2.5 border-l border-border/70 space-y-0.5 py-0.5"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleOpenTopic(chat, null, 'All Topics')}
+                              className={`w-full text-left px-2 py-1 rounded-md flex items-center justify-between gap-2 text-[11px] transition-colors cursor-pointer ${
+                                isSelected && (currentTopicForChat === null || currentTopicForChat === undefined)
+                                  ? 'bg-primary/15 text-primary font-semibold'
+                                  : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'
+                              }`}
+                            >
+                              <span className="flex items-center gap-1.5 min-w-0">
+                                <Layers className="w-3 h-3 shrink-0 opacity-80" />
+                                <span className="truncate">All Topics</span>
+                              </span>
+                            </button>
+
+                            {isTopicsLoading && forumTopics.length === 0 ? (
+                              <div className="px-2 py-1.5 text-[10px] text-muted-foreground flex items-center gap-1.5">
+                                <Loader2 className="w-3 h-3 animate-spin text-primary" />
+                                <span>Loading topics...</span>
+                              </div>
+                            ) : topicsError ? (
+                              <div className="px-2 py-1 text-[10px] text-destructive flex items-center justify-between gap-2">
+                                <span className="truncate">{topicsError}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => void fetchForumTopics(chat.id, true)}
+                                  className="underline hover:opacity-80 shrink-0 cursor-pointer"
+                                >
+                                  Retry
+                                </button>
+                              </div>
+                            ) : forumTopics.length === 0 ? (
+                              <div className="px-2 py-1 text-[10px] text-muted-foreground">
+                                No topics found.
+                              </div>
+                            ) : (
+                              forumTopics.map((topic) => {
+                                const isTopicActive = isSelected && currentTopicForChat === topic.id;
+                                const topicUnread = Number(topic.unread_count || 0);
+                                return (
+                                  <button
+                                    key={topic.id}
+                                    type="button"
+                                    onClick={() => handleOpenTopic(chat, topic.id, topic.title)}
+                                    className={`w-full text-left px-2 py-1 rounded-md flex items-center justify-between gap-2 text-[11px] transition-colors cursor-pointer ${
+                                      isTopicActive
+                                        ? 'bg-primary/15 text-primary font-semibold'
+                                        : topicUnread > 0
+                                          ? 'text-foreground font-medium hover:bg-sky-500/[0.12]'
+                                          : 'text-muted-foreground hover:text-foreground hover:bg-accent/50'
+                                    }`}
+                                  >
+                                    <span className="flex items-center gap-1.5 min-w-0">
+                                      <Hash className="w-3 h-3 shrink-0 opacity-75" />
+                                      <span className="truncate">{topic.title}</span>
+                                    </span>
+                                    {topicUnread > 0 && (
+                                      <span className="text-[9px] bg-sky-500 text-white font-bold px-1.5 min-w-[16px] h-4 rounded-full flex items-center justify-center shrink-0">
+                                        {topicUnread > 99 ? '99+' : topicUnread}
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })
+                            )}
+                          </div>
+                        )}
+                      </div>
                     );
                   })
                 )}
@@ -828,7 +1049,6 @@ export const DockedChannelPicker: React.FC<DockedChannelPickerProps> = ({
             </>
           )}
 
-          {/* Desktop Drag-to-Resize Handle */}
           {isDesktop && (
             <div
               role="separator"

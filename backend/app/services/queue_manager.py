@@ -25,12 +25,12 @@ class NightModeManager:
     """Manages off-peak night schedule window (e.g. 01:00 AM to 06:00 AM)."""
     def __init__(self):
         self.enabled: bool = False
-        self.start_time: str = "01:00"  # HH:MM 24hr format
-        self.end_time: str = "06:00"    # HH:MM 24hr format
+        self.start_time: str = "01:00"
+        self.end_time: str = "06:00"
 
     def is_in_night_window(self) -> bool:
         if not self.enabled:
-            return True  # If disabled, anytime is active
+            return True
 
         now = datetime.now().time()
         try:
@@ -39,11 +39,10 @@ class NightModeManager:
             t_start = dt_time(start_h, start_m)
             t_end = dt_time(end_h, end_m)
 
+            # handle overnight windows (e.g. 23:00 -> 06:00) where start > end
             if t_start <= t_end:
-                # Same day window (e.g. 02:00 to 06:00)
                 return t_start <= now <= t_end
             else:
-                # Overnight window across midnight (e.g. 23:00 to 06:00)
                 return now >= t_start or now <= t_end
         except Exception:
             return True
@@ -128,7 +127,7 @@ class UploadItem:
         self.completed_part_indices: set[int] = set()
         
         self.pause_event = asyncio.Event()
-        self.pause_event.set()  # Initialized as not paused
+        self.pause_event.set()
         self.cancel_event = asyncio.Event()
 
         self.created_at = time.time()
@@ -422,7 +421,7 @@ class QueueManager:
         item = self.tasks.get(task_id)
         if item and item.status not in (UploadStatus.COMPLETED, UploadStatus.CANCELLED, UploadStatus.FAILED):
             item.cancel_event.set()
-            item.pause_event.set()  # Unblock in case it was paused
+            item.pause_event.set()
             item.status = UploadStatus.CANCELLED
             logger.info(f"Cancelled task: {task_id}")
             self._notify_update(item)
@@ -561,7 +560,6 @@ class QueueManager:
                     continue
 
                 if item.status == UploadStatus.PAUSED or not item.pause_event.is_set():
-                    # Do not consume a concurrency slot while paused; resume_task re-enqueues it.
                     self._notify_update(item)
                     continue
 
@@ -571,26 +569,25 @@ class QueueManager:
                     self._notify_update(item)
                     continue
 
-                # If Night Mode is enabled and we are outside the night window, wait gracefully
                 while self._is_running and self.night_mode.enabled and not self.night_mode.is_in_night_window():
                     if item.cancel_event.is_set():
                         break
                     logger.info(f"Night Mode active: Task {item.id} waiting for night window ({self.night_mode.start_time} - {self.night_mode.end_time})...")
                     await asyncio.sleep(15)
 
-                assigned_client = await self._resolve_client_for_item(item, worker_id)
-                if rate_governor.is_client_cooling_down(assigned_client):
-                    rem = max(1.0, float(rate_governor.client_cooldown_remaining(assigned_client)))
-                    self.record_cooldown(
-                        item.id,
-                        rem,
-                        client=assigned_client,
-                        reason=f"Paused for Telegram cooldown ({int(math.ceil(rem))}s)",
-                    )
-                    continue
-
+                assigned_client = None
                 self._active_task_ids.add(item.id)
                 try:
+                    assigned_client = await self._resolve_client_for_item(item, worker_id)
+                    if rate_governor.is_client_cooling_down(assigned_client):
+                        rem = max(1.0, float(rate_governor.client_cooldown_remaining(assigned_client)))
+                        self.record_cooldown(
+                            item.id,
+                            rem,
+                            client=assigned_client,
+                            reason=f"Paused for Telegram cooldown ({int(math.ceil(rem))}s)",
+                        )
+                        continue
                     await self._process_upload(item, client=assigned_client)
                 except UploadCooldownError as cd_err:
                     self.record_cooldown(
@@ -606,7 +603,6 @@ class QueueManager:
                     item.error_message = str(dest_err)
                     self._notify_update(item)
                 except (UploadCancelledError, asyncio.CancelledError) as cancel_exc:
-                    # Re-raise worker cancellation ONLY if the queue manager is shutting down
                     if isinstance(cancel_exc, asyncio.CancelledError) and not self._is_running:
                         raise
                     logger.info(f"Task {item.id} cancelled by user.")
@@ -657,7 +653,6 @@ class QueueManager:
             if file_size <= 0:
                 raise UploadFailedError("Cannot upload empty (0-byte) file.")
 
-            # Dynamic split threshold matching the assigned client's actual account tier
             primary_client = getattr(TelegramClientManager, "_client", None)
             if client is None or client is primary_client:
                 cached_user = TelegramClientManager._cached_me or {}
@@ -672,7 +667,6 @@ class QueueManager:
             is_premium = bool(cached_user.get("is_premium", False))
             active_split_threshold = int(3.95 * 1024 * 1024 * 1024) if is_premium else SPLIT_THRESHOLD
 
-            # Check if file needs multi-part sequence slicing (> active_split_threshold)
             if file_size > active_split_threshold and item.auto_split:
                 item.status = UploadStatus.SPLITTING
                 item.total_parts = math.ceil(file_size / active_split_threshold)
@@ -686,7 +680,6 @@ class QueueManager:
             else:
                 item.total_parts = 1
 
-            # Calculate slice byte boundaries
             slices = []
             for part_index, offset in enumerate(range(0, file_size, active_split_threshold), start=1):
                 slice_len = min(active_split_threshold, file_size - offset)
@@ -719,7 +712,6 @@ class QueueManager:
                     item.error_message = None
                 self._notify_update(item)
 
-            # Upload each part via zero-copy direct range slicing
             for part_index, slice_offset, slice_len in slices:
                 if part_index in item.completed_part_indices:
                     continue
@@ -734,7 +726,6 @@ class QueueManager:
                     self._notify_update(item)
                 part_filename = item.display_filename
 
-                # Format caption for multi-part uploads
                 part_caption = item.caption or ""
                 if item.total_parts > 1:
                     part_filename = f"{item.display_filename}.part{part_index:03d}"
@@ -747,7 +738,6 @@ class QueueManager:
                     nonlocal last_time, last_bytes, last_emit_time
                     now = time.time()
 
-                    # Throttle progress updates to ~3 per second
                     if (now - last_emit_time) < 0.3 and curr < tot:
                         return
                     last_emit_time = now
@@ -799,7 +789,6 @@ class QueueManager:
             if len(item.completed_part_indices) != len(slices):
                 raise UploadFailedError("Upload incomplete: not all parts were confirmed by Telegram.")
 
-            # Mark completed only after Telegram confirms receipt of every part
             item.status = UploadStatus.COMPLETED
             item.progress = 100.0
             item.part_progress = 100.0
@@ -807,7 +796,6 @@ class QueueManager:
             item.completed_at = time.time()
             self._notify_update(item)
 
-            # Notify folder watcher if this was a watched sync file
             try:
                 from app.services.folder_watcher import folder_watcher
                 first_msg_id = item.message_ids[0] if item.message_ids else 0
@@ -824,7 +812,6 @@ class QueueManager:
             raise
 
         finally:
-            # Guarantee safe cleanup of uploaded source temp file (unless paused/rescheduled/retriable)
             if not keep_temp_file and item.is_temp_file and item.file_path and item.file_path.exists():
                 try:
                     item.file_path.unlink(missing_ok=True)
@@ -832,5 +819,4 @@ class QueueManager:
                     pass
 
 
-# Global singleton queue manager supporting concurrent multi-file uploads
 queue_manager = QueueManager(max_concurrent=2)

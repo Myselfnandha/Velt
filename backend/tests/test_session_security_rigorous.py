@@ -25,7 +25,6 @@ def test_session_name_and_path_defaults_when_empty_env(monkeypatch, tmp_path):
     monkeypatch.setenv("TG_SESSION_NAME", "   ")
     monkeypatch.setenv("TG_SESSION_NAME_2", "")
 
-    # Re-evaluate logic as defined in config.py
     s_name = (os.getenv("TG_SESSION_NAME", "").strip()) or "tg_suite_user_session"
     s_name_2 = (os.getenv("TG_SESSION_NAME_2", "").strip()) or "tg_suite_secondary_session"
 
@@ -77,7 +76,6 @@ def test_telethon_sqlite_session_structure_and_integrity(tmp_path):
     session_file = tmp_path / "test_session_integrity.session"
     s = SQLiteSession(str(tmp_path / "test_session_integrity"))
     s.set_dc(2, "149.154.167.50", 443)
-    # Auth key dummy 256 bytes
     s.auth_key = AuthKey(data=b"\xaa" * 256)
     s.save()
     s.close()
@@ -88,25 +86,21 @@ def test_telethon_sqlite_session_structure_and_integrity(tmp_path):
     conn = sqlite3.connect(str(session_file))
     cursor = conn.cursor()
 
-    # Check SQLite integrity
     cursor.execute("PRAGMA integrity_check;")
     res = cursor.fetchall()
     assert res == [("ok",)]
 
-    # Check Telethon tables exist
     cursor.execute("SELECT name FROM sqlite_master WHERE type='table';")
     tables = {row[0] for row in cursor.fetchall()}
     assert "sessions" in tables
     assert "version" in tables
 
-    # Query sessions table
     cursor.execute("SELECT dc_id, server_address, port FROM sessions;")
     session_row = cursor.fetchone()
     assert session_row == (2, "149.154.167.50", 443)
 
     conn.close()
 
-    # Verify reopen through Telethon SQLiteSession
     s_reopen = SQLiteSession(str(tmp_path / "test_session_integrity"))
     assert s_reopen.dc_id == 2
     assert s_reopen.server_address == "149.154.167.50"
@@ -130,6 +124,5 @@ def test_telegram_client_manager_enforces_sqlite_target(monkeypatch, tmp_path):
     monkeypatch.setattr(cfg, "API_ID", 12345)
     monkeypatch.setattr(cfg, "API_HASH", "0123456789abcdef0123456789abcdef")
 
-    # In get_client(): session_target is unconditionally str(SESSION_FILE_PATH)
     assert str(test_session_path) == str(cfg.SESSION_FILE_PATH)
     assert str(test_session_path_2) == str(cfg.SESSION_FILE_PATH_2)

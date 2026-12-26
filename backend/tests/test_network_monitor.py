@@ -26,6 +26,8 @@ async def test_network_monitor_transition_to_offline():
 
     with patch("app.services.queue_manager.queue_manager.pause_all_tasks") as mock_pause, \
          patch("app.telegram_client.sender_pool.disconnect_all", new_callable=AsyncMock) as mock_disconnect, \
+         patch("app.services.rust_bridge.rust_bridge.invalidate_dc_auth") as mock_inv_dc, \
+         patch("app.services.rust_bridge.rust_bridge.trip_circuit") as mock_trip, \
          patch("app.socket_handlers.sio.emit", new_callable=AsyncMock) as mock_sio:
 
         await monitor._handle_state_transition(False)
@@ -33,6 +35,8 @@ async def test_network_monitor_transition_to_offline():
         assert monitor.is_online is False
         mock_pause.assert_called_once()
         mock_disconnect.assert_awaited_once()
+        mock_inv_dc.assert_called_once()
+        mock_trip.assert_called_once_with(15.0)
         mock_sio.assert_awaited_once_with(
             "network:status",
             {"online": False, "reason": "carrier_down", "ip": "127.0.0.1"}
@@ -48,6 +52,8 @@ async def test_network_monitor_transition_to_online():
     with patch("app.services.queue_manager.queue_manager.resume_all_tasks") as mock_resume, \
          patch("app.telegram_client.TelegramClientManager.ensure_connected", new_callable=AsyncMock) as mock_ensure, \
          patch("app.telegram_client.TelegramClientManager.is_secondary_authorized", new_callable=AsyncMock, return_value=False), \
+         patch("app.services.rust_bridge.rust_bridge.on_network_reconnected") as mock_reconn, \
+         patch("app.services.rust_bridge.rust_bridge.ensure_sessions_registered", new_callable=AsyncMock), \
          patch("app.services.network_service.NetworkService.get_local_ip", return_value="192.168.1.150"), \
          patch("app.socket_handlers.sio.emit", new_callable=AsyncMock) as mock_sio:
 
@@ -55,6 +61,7 @@ async def test_network_monitor_transition_to_online():
 
         assert monitor.is_online is True
         mock_ensure.assert_awaited_once_with(timeout=10.0)
+        mock_reconn.assert_called_once()
         mock_resume.assert_called_once()
         mock_sio.assert_awaited_once_with(
             "network:status",

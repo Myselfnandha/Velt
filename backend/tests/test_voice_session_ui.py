@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -18,7 +19,7 @@ from app.db.session import get_sessionmaker
 from app.auth_v3.session_service import SessionService
 
 pytestmark = pytest.mark.playwright
-BASE_URL = "http://localhost:8088"
+BASE_URL = os.getenv("TPOTG_E2E_BASE_URL", "http://localhost:8088")
 
 
 async def _create_test_session():
@@ -235,6 +236,7 @@ def _mock_catalog_payload():
     }
 
 
+# regression guard for badge placement and settings layout across movies/series views
 def test_grid_badges_vlc_movies_series_and_settings_layout(browser_context):
     page = browser_context.new_page()
     mock_data = _mock_catalog_payload()
@@ -250,12 +252,10 @@ def test_grid_badges_vlc_movies_series_and_settings_layout(browser_context):
     page.goto(BASE_URL, wait_until="domcontentloaded")
     page.wait_for_selector("#cinema-files-catalog", timeout=15000)
 
-    # Ensure mocked cards rendered in All Videos grid
     page.wait_for_selector("text=S01", timeout=10000)
     page.wait_for_selector("text=EP28", timeout=10000)
     page.wait_for_selector("text=EP65-68", timeout=10000)
 
-    # 1. Verify Season (left) and Episode (right) split badges and no Year overlay badge
     overlay_check = page.evaluate("""() => {
         const s01 = Array.from(document.querySelectorAll('span')).find(el => el.textContent?.trim() === 'S01');
         const ep28 = Array.from(document.querySelectorAll('span')).find(el => el.textContent?.trim() === 'EP28');
@@ -312,7 +312,6 @@ def test_grid_badges_vlc_movies_series_and_settings_layout(browser_context):
     assert "TRUE 10" not in overlay_check["gridText"]
     assert "Jailer 2" in overlay_check["gridText"]
 
-    # Verify Fit, Dense & Files Table View VLC pill consistency too
     for mode_label in [
         "Switch to screen-fit compact grid",
         "Switch to dense grid layout",
@@ -339,7 +338,6 @@ def test_grid_badges_vlc_movies_series_and_settings_layout(browser_context):
     large_btn.click()
     page.wait_for_timeout(150)
 
-    # Verify inline selection action buttons appear to the left of Done with no dedicated second bar
     page.locator('button[aria-label="Show checkboxes for grid selection"]').click()
     page.wait_for_timeout(150)
     checkboxes = page.locator('#cinema-media-grid [role="checkbox"]')
@@ -393,7 +391,6 @@ def test_grid_badges_vlc_movies_series_and_settings_layout(browser_context):
     page.locator('button[aria-label="Hide grid selection checkboxes"]').click()
     page.wait_for_timeout(120)
 
-    # 2. Movies Category: Split View default, no Bundled/Flat Movies buttons, upload-year descending sort
     page.locator('button[role="tab"]:has-text("Movies")').click()
     page.wait_for_selector("select[aria-label='Sort Movie Collections By']", timeout=5000)
 
@@ -426,7 +423,6 @@ def test_grid_badges_vlc_movies_series_and_settings_layout(browser_context):
     assert idx_2026 != -1 and idx_2025 != -1 and idx_2022 != -1 and idx_2019 != -1
     assert idx_2026 < idx_2025 < idx_2022 < idx_2019, f"Expected descending year order from filename & upload year: {movies_state['collectionText']}"
 
-    # 3. Series / Episodes Category: wider Web Series dock, filename-based canonical series grouping, no Flat Episodes
     page.set_viewport_size({"width": 1440, "height": 900})
     page.locator('button[role="tab"]:has-text("Series / Episodes")').click()
     page.wait_for_selector("button:has-text('Stacked Bundles')", timeout=5000)
@@ -458,7 +454,6 @@ def test_grid_badges_vlc_movies_series_and_settings_layout(browser_context):
         assert forbidden not in series_check["showTitles"], f"Dirty/false-positive show '{forbidden}' leaked into {series_check['showTitles']}"
     assert len(series_check["showTitles"]) == len(expected_shows), f"Unexpected duplicate/fragmented shows: {series_check['showTitles']}"
 
-    # 4. Settings Grid Alignment & Smooth Scrolling
     settings_nav = page.locator("button:has-text('Settings'), [role='tab']:has-text('Settings')").first
     settings_nav.click()
     page.wait_for_timeout(400)
@@ -489,7 +484,6 @@ def test_grid_badges_vlc_movies_series_and_settings_layout(browser_context):
         assert settings_layout["distinctColCount"] >= 2, f"Cards should spread into multi-column grid at {vp}: {settings_layout}"
         assert settings_layout["hasSmoothScroll"] is True
 
-    # 5. Multi-Account Turbo (3-account cap) + Single-flight QR start + 2FA hint/Back/410 recovery + Primary OTP 2FA
     mock_sec_status = {
         "enabled": True,
         "authenticated": True,
@@ -584,20 +578,17 @@ def test_grid_badges_vlc_movies_series_and_settings_layout(browser_context):
     page.wait_for_selector("text=Add Another Turbo Account", timeout=5000)
     page.wait_for_selector("text=max 3 total", timeout=5000)
 
-    # 5a. Poll transitions QR -> 2FA (showing hint), Back button returns cleanly to Scan QR tab, and only 1 initial start happened
     page.wait_for_selector("text=Hint: turbo-hint", timeout=5000)
     assert turbo_qr_start_count == 1, f"Expected single-flight initial QR start, got {turbo_qr_start_count}"
     page.get_by_role("button", name="Back").click()
     page.wait_for_selector("img[alt='Secondary Account QR Login']", timeout=5000)
 
-    # 5b. Verify String tab submits to add-account endpoint & surfaces duplicate rejection cleanly
     page.get_by_role("button", name="String", exact=True).click()
     page.locator("textarea").fill("duplicate_session_test_token")
     page.get_by_role("button", name="Link Secondary Account").or_(page.locator("button[type='submit']")).click()
     page.wait_for_selector("text=already logged in", timeout=5000)
     page.keyboard.press("Escape")
 
-    # 5c. Primary AuthModal: single-flight QR, Phone OTP -> 2fa_required transition, 410 expiry reset
     primary_qr_starts = 0
     auth_ok_after_otp = False
 
@@ -643,7 +634,6 @@ def test_grid_badges_vlc_movies_series_and_settings_layout(browser_context):
     page.wait_for_selector("text=2FA Cloud Password", timeout=5000)
     page.wait_for_selector("text=Hint: otp-hint", timeout=5000)
 
-    # 410 expiry returns user out of broken 2FA form back to phone step
     page.locator("input[type='password']").fill("badpw")
     page.get_by_role("button", name="Unlock Account").click()
     page.wait_for_selector("text=Telegram 2FA session expired", timeout=5000)

@@ -65,6 +65,7 @@ function hasControlChar(value: string): boolean {
 }
 
 export function isSafeHref(href: string): boolean {
+  // block javascript:/data: schemes and control chars before rendering user links
   const trimmed = href.trim();
   if (!trimmed || hasControlChar(trimmed)) return false;
   return /^(?:https?:\/\/|mailto:|tel:|tg:\/\/)/i.test(trimmed);
@@ -205,7 +206,6 @@ export function classifyTelegramTarget(rawInput: string): TelegramTargetInfo {
         };
       }
     } catch {
-      // Fallback to external link handling below
     }
     return { kind: 'external', query: normalized, externalHref: normalized };
   }
@@ -257,7 +257,6 @@ export function classifyTelegramTarget(rawInput: string): TelegramTargetInfo {
       }
     }
   } catch {
-    // Non-URL input stays external
   }
 
   return { kind: 'external', query: normalized, externalHref: normalized };

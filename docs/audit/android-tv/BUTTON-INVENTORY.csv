@@ -1,0 +1,19 @@
+Control,Screen,Action / Behavior,Status
+Cinema Header Tab,TopHeader,OK -> Cinema; Down -> onDownToContent,Reachable
+Settings Header Tab,TopHeader,OK -> Settings; Down -> FocusDirection.Next,Reachable (fragile Down)
+Update Badge Pill,TopHeader,OK -> install/prompt,Reachable (conditional)
+Account Badge Pill,TopHeader,Read-only display,Non-interactive
+Search Chats Icon,Cinema Dock,OK -> toggles inline search,Reachable
+Filter Category Icon,Cinema Dock,OK -> DropdownMenu (All/Channels/Groups/Supergroups/Private/Bots),Reachable
+Hide/Reopen Chats Pill,Cinema Dock / Grid Bar,OK -> folds/reopens dock,Reachable
+Grid Sort Pill,Cinema Grid Bar,OK -> DropdownMenu (Newest/Oldest/Largest/Smallest/Name),Reachable
+Detail Hero Play / Resume,Detail Overlay,OK -> launch player,Reachable
+Detail Hero External,Detail Overlay,OK -> external player (label hardcoded mpvNova),Reachable
+Settings Category Rail (6),Settings,Focus switches section immediately,Reachable
+Settings Default Player Row,Settings → Playback,OK -> Choice Drawer,Reachable
+Settings Theme Cards (2),Settings → Appearance,Focus mutates & persists theme!,Reachable (bug)
+Settings Auto/Minor/Telemetry Rows,Settings → System,OK -> toggles state (full-row focus),Reachable
+Settings Check/Install Update,Settings → System,OK -> checks/downloads/installs APK,Reachable
++ Add account,Settings → Accounts,"enabled=false, onClick={}",Unreachable / Disabled
+TopHeader Refresh,TopHeader,onRefresh never passed by TvAppShell,Unreachable
+Card overflow '···',Cinema Grid Card,No click handler,Decorative / misleading

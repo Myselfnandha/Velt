@@ -11,11 +11,9 @@ from app.services.rate_governor import rate_governor
 
 logger = logging.getLogger("turbo_uploader")
 
-# 512 KB: Maximum Telegram MTProto chunk size for SaveBigFilePartRequest
 PART_SIZE = 512 * 1024
 SMALL_PART_SIZE = 128 * 1024
 
-# Active upload sessions cache for chunk-level pause/resume persistence
 _active_sessions = {}
 
 
@@ -24,13 +22,13 @@ def get_optimal_chunk_config(size: int):
     Returns optimal MTProto chunk size and worker pool size based on file size.
     Scales from 4 up to 12 concurrent workers for maximum fiber gigabit saturation.
     """
-    if size <= 10 * 1024 * 1024:  # <= 10MB
+    if size <= 10 * 1024 * 1024:
         return SMALL_PART_SIZE, 4, False
-    elif size <= 100 * 1024 * 1024:  # 10MB - 100MB
+    elif size <= 100 * 1024 * 1024:
         return PART_SIZE, 8, True
-    elif size <= 500 * 1024 * 1024:  # 100MB - 500MB
+    elif size <= 500 * 1024 * 1024:
         return PART_SIZE, 10, True
-    else:  # > 500MB (large files & 2GB/4GB parts)
+    else:
         return PART_SIZE, 12, True
 
 
@@ -68,6 +66,7 @@ async def upload_file_turbo(
 
     total_parts = math.ceil(effective_size / part_size) if effective_size > 0 else 1
 
+    # namespace resume state per client + slice so turbo accounts don't collide on file_id
     client_scope = getattr(client, "_tenant_user_id", None) or getattr(client, "_turbo_slot", None) or id(client)
     session_key = f"{client_scope}:{file_path.resolve()}:{byte_offset}:{effective_size}"
     while len(_active_sessions) > 100:
@@ -98,7 +97,6 @@ async def upload_file_turbo(
     uploaded_bytes_lock = asyncio.Lock()
     uploaded_bytes_total = len(completed_parts) * part_size
 
-    # Open single file descriptor for atomic, lock-free POSIX os.pread()
     fd = os.open(str(file_path), os.O_RDONLY)
 
     try:
@@ -115,7 +113,6 @@ async def upload_file_turbo(
                 except asyncio.QueueEmpty:
                     break
 
-                # Atomic zero-seek read offloaded off event loop
                 slice_offset = byte_offset + (part_index * part_size)
                 bytes_remaining = effective_size - (part_index * part_size)
                 read_amount = min(part_size, bytes_remaining)
@@ -136,7 +133,6 @@ async def upload_file_turbo(
                         bytes=chunk
                     )
 
-                # Retry chunk if temporary network blip occurs without exhausting network retry budget on FloodWait
                 part_uploaded = False
                 net_attempt = 0
                 while net_attempt < 6:
@@ -232,7 +228,6 @@ async def upload_file_turbo(
 
                 part_queue.task_done()
 
-        # Launch parallel workers
         worker_count = min(num_workers, max(1, total_parts))
         tasks = [asyncio.create_task(_worker(i)) for i in range(worker_count)]
 
@@ -250,7 +245,6 @@ async def upload_file_turbo(
         _active_sessions.pop(session_key, None)
         raise asyncio.CancelledError("Upload cancelled by user.")
 
-    # Completed successfully - clear session
     _active_sessions.pop(session_key, None)
 
     if is_big:

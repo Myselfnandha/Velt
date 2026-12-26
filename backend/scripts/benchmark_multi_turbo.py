@@ -32,18 +32,15 @@ class BenchmarkSimulator:
         self.chunk_size_bytes = chunk_size_kb * 1024
         self.total_chunks = self.file_size_bytes // self.chunk_size_bytes
 
-        # Generate deterministic synthetic data pattern
         self.truth_hash = hashlib.sha256()
         self.chunks_data: List[bytes] = []
         for i in range(self.total_chunks):
-            # Deterministic chunk bytes based on index
             chunk = hashlib.sha256(f"benchmark_seed_{i}".encode()).digest() * (self.chunk_size_bytes // 32)
             self.chunks_data.append(chunk)
             self.truth_hash.update(chunk)
         self.expected_digest = self.truth_hash.hexdigest()
 
     async def _simulate_chunk_fetch(self, worker_id: int, chunk_idx: int, base_latency_ms: float = 25.0) -> Tuple[int, bytes]:
-        # Realistic MTProto network delay + per-chunk transfer time
         await asyncio.sleep(base_latency_ms / 1000.0)
         return chunk_idx, self.chunks_data[chunk_idx]
 
@@ -75,7 +72,6 @@ class BenchmarkSimulator:
                 except asyncio.QueueEmpty:
                     break
                 
-                # Dynamic latency simulation: worker 0 (primary) has 25ms, secondary has 28ms
                 base_lat = 25.0 if w_id == 0 else 28.0
                 idx, data = await self._simulate_chunk_fetch(w_id, c_idx, base_lat)
 
@@ -89,7 +85,6 @@ class BenchmarkSimulator:
                 worker_stats[w_id]["bytes"] += len(data)
                 chunks_queue.task_done()
 
-        # Run concurrent workers
         tasks = [asyncio.create_task(worker_loop(w)) for w in range(active_workers)]
         await asyncio.gather(*tasks)
 
@@ -100,7 +95,6 @@ class BenchmarkSimulator:
         ttfb_ms = ((first_chunk_time - start_time) * 1000.0) if first_chunk_time else 0.0
         throughput_mbs = (self.file_size_bytes / (1024 * 1024)) / duration
 
-        # Integrity verification
         actual_digest = hashlib.sha256(received_buffer).hexdigest()
         digest_match = (actual_digest == self.expected_digest)
 

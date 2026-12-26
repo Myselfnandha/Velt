@@ -13,17 +13,15 @@ from app.auth_v3.models import DeviceInfo
 
 logger = logging.getLogger("device_service")
 
-CHALLENGE_TTL_SECONDS = 600  # 10 minutes
+CHALLENGE_TTL_SECONDS = 600
 
 
 class DeviceService:
-    # Memory store for pending device approval codes: {f"{user_id}:{device_id}": (code, expires_at)}
     _pending_approvals: Dict[str, Tuple[str, float]] = {}
 
     @classmethod
     def _save_approval_code(cls, user_id: uuid.UUID, device_id: uuid.UUID) -> str:
         cls._cleanup_approvals()
-        # 6-digit numeric verification code
         code = f"{secrets.randbelow(900000) + 100000}"
         key = f"{user_id}:{device_id}"
         cls._pending_approvals[key] = (code, time.time() + CHALLENGE_TTL_SECONDS)
@@ -40,6 +38,7 @@ class DeviceService:
         if time.time() > expires_at:
             cls._pending_approvals.pop(key, None)
             return False
+        # compare_digest avoids timing leaks on the 6-digit approval code
         if code and secrets.compare_digest(stored_code, code.strip()):
             cls._pending_approvals.pop(key, None)
             return True
@@ -69,7 +68,6 @@ class DeviceService:
         audit_repo = AuditRepository(session)
         existing_devices = await user_repo.list_devices(user_id)
 
-        # Match fingerprint ONLY if client explicitly supplied one AND device verification isn't strict (or already verified)
         import app.config as cfg
         if device_fingerprint and not cfg.DEVICE_VERIFICATION_REQUIRED:
             for dev in existing_devices:
@@ -81,7 +79,7 @@ class DeviceService:
                     code = cls._save_approval_code(user_id, dev.id)
                     return dev, False, code
 
-        # If user has no existing verified devices or auto_verify is requested, verify this device
+        # first device for a user has no approver yet, so trust it on bootstrap
         verified_count = sum(1 for d in existing_devices if d.verified_at is not None)
         is_device_verified = auto_verify or (verified_count == 0)
 
@@ -126,11 +124,9 @@ class DeviceService:
         user_repo = UserRepository(session)
         audit_repo = AuditRepository(session)
 
-        # Security check: Unverified device cannot approve itself
         if approver_device_id and approver_device_id == device_id:
             raise PermissionError("An unverified device cannot approve itself.")
 
-        # If approved from an active session, verify that the approving device is already trusted
         if approver_device_id:
             approver_dev = await user_repo.get_device(approver_device_id, user_id)
             if not approver_dev or approver_dev.verified_at is None:
@@ -145,10 +141,8 @@ class DeviceService:
             if not valid:
                 return False
         elif not approver_device_id:
-            # Cannot approve without either challenge code or verified approver session
             return False
 
-        # Mark device verified
         success = await user_repo.verify_device(device_id, user_id)
         if success:
             cls._pending_approvals.pop(f"{user_id}:{device_id}", None)

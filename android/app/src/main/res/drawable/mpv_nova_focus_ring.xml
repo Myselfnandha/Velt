@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/mpv_nova_focus_fill" />
+            <stroke
+                android:width="2dp"
+                android:color="@color/mpv_nova_accent_bright" />
+            <corners android:radius="12dp" />
+        </shape>
+    </item>
+    <item android:state_selected="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/mpv_nova_bg_surface_alt" />
+            <stroke
+                android:width="1.5dp"
+                android:color="@color/mpv_nova_accent" />
+            <corners android:radius="12dp" />
+        </shape>
+    </item>
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/mpv_nova_accent_dim" />
+            <stroke
+                android:width="2dp"
+                android:color="@color/mpv_nova_text_primary" />
+            <corners android:radius="12dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/mpv_nova_glass_bg" />
+            <stroke
+                android:width="1dp"
+                android:color="@color/mpv_nova_border_subtle" />
+            <corners android:radius="12dp" />
+        </shape>
+    </item>
+</selector>

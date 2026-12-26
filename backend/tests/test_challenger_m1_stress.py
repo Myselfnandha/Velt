@@ -369,6 +369,7 @@ def test_edge_cases_slice_api(tmp_path, monkeypatch):
     assert cross_block[1000:] == b"B" * 1000
 
 
+# disk eviction sweeping mid-write shouldnt delete an active slice or crash readers
 def test_stress_concurrent_slice_writes_during_active_disk_sweeps(tmp_path, monkeypatch):
     import time
     cache_dir = tmp_path / "stream_cache"
@@ -457,6 +458,7 @@ def test_stress_concurrent_slice_writes_during_active_disk_sweeps(tmp_path, monk
     assert len(leftovers) == 0, f"Leaked tmp files: {leftovers}"
 
 
+# hammer overlapping readers/writers to catch race conditions in the ring buffer
 def test_stress_concurrent_multi_stream_pushes_and_reads_hammer():
     import time
     buffer = StreamSlidingBuffer()

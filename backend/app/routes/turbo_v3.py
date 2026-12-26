@@ -26,6 +26,7 @@ async def set_turbo_mode(
     principal: Principal = Depends(get_current_principal)
 ):
     """Sets the Multi-Turbo scheduler mode (off, balanced, adaptive, or maximum)."""
+    # normalize user input against the enum before forwarding to the pool manager
     valid_modes = [m.value for m in TurboMode]
     mode_str = req.mode.lower().strip()
     if mode_str not in valid_modes:

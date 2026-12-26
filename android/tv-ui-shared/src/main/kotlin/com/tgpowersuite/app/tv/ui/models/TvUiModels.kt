@@ -2,12 +2,131 @@ package com.tgpowersuite.app.tv.ui.models
 
 import java.util.Locale
 
+enum class TvNavDestination(val label: String) {
+    CINEMA("Cinema"),
+    SETTINGS("Settings"),
+}
+
+enum class TvChatCategory(val label: String) {
+    ALL("All"),
+    CHANNELS("Channels"),
+    GROUPS("Groups"),
+    SUPERGROUPS("Supergroups"),
+    PRIVATE("Private"),
+    BOTS("Bots"),
+}
+
+enum class TvGridSort(val label: String) {
+    NEWEST("Newest"),
+    OLDEST("Oldest"),
+    LARGEST("Largest"),
+    SMALLEST("Smallest"),
+    NAME("Name"),
+}
+
+data class TvAccountBadge(
+    val name: String,
+    val avatarUrl: String? = null,
+    val avatarBytes: ByteArray? = null,
+    val isConnected: Boolean = true,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is TvAccountBadge) return false
+        return name == other.name &&
+            avatarUrl == other.avatarUrl &&
+            avatarBytes.contentEquals(other.avatarBytes) &&
+            isConnected == other.isConnected
+    }
+
+    override fun hashCode(): Int {
+        var result = name.hashCode()
+        result = 31 * result + (avatarUrl?.hashCode() ?: 0)
+        result = 31 * result + (avatarBytes?.contentHashCode() ?: 0)
+        result = 31 * result + isConnected.hashCode()
+        return result
+    }
+}
+
+data class TvUpdateState(
+    val autoUpdateEnabled: Boolean = true,
+    val minorUpdatesEnabled: Boolean = false,
+    val telemetryEnabled: Boolean = true,
+    val currentVersion: String = "",
+    val availableVersion: String? = null,
+    val isChecking: Boolean = false,
+    val isDownloading: Boolean = false,
+    val downloadProgress: Int? = null,
+    val downloadedApkPath: String? = null,
+    val statusMessage: String? = null,
+) {
+    val hasUpdateAvailable: Boolean get() = !availableVersion.isNullOrBlank()
+    val isReadyToInstall: Boolean get() = !downloadedApkPath.isNullOrBlank()
+    val shouldShowBadge: Boolean get() = hasUpdateAvailable || isReadyToInstall
+}
+
 data class TvDialogItem(
     val chatId: Long,
     val title: String,
     val username: String? = null,
     val kind: String = "channel",
     val unreadCount: Int = 0,
+    val isForum: Boolean = false,
+    val isSupergroup: Boolean = kind.equals("supergroup", ignoreCase = true) || isForum,
+    val avatarUrl: String? = null,
+    val avatarBytes: ByteArray? = null,
+) {
+    val hasUnread: Boolean get() = unreadCount > 0
+
+    val category: TvChatCategory
+        get() = when (kind.trim().lowercase(Locale.US)) {
+            "channel" -> TvChatCategory.CHANNELS
+            "group" -> TvChatCategory.GROUPS
+            "supergroup" -> TvChatCategory.SUPERGROUPS
+            "bot" -> TvChatCategory.BOTS
+            "private", "user", "saved_messages", "saved" -> TvChatCategory.PRIVATE
+            else -> if (isSupergroup) TvChatCategory.SUPERGROUPS else TvChatCategory.GROUPS
+        }
+
+    fun matchesCategory(selected: TvChatCategory): Boolean =
+        selected == TvChatCategory.ALL || category == selected
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is TvDialogItem) return false
+        return chatId == other.chatId &&
+            title == other.title &&
+            username == other.username &&
+            kind == other.kind &&
+            unreadCount == other.unreadCount &&
+            isForum == other.isForum &&
+            isSupergroup == other.isSupergroup &&
+            avatarUrl == other.avatarUrl &&
+            avatarBytes.contentEquals(other.avatarBytes)
+    }
+
+    override fun hashCode(): Int {
+        var result = chatId.hashCode()
+        result = 31 * result + title.hashCode()
+        result = 31 * result + (username?.hashCode() ?: 0)
+        result = 31 * result + kind.hashCode()
+        result = 31 * result + unreadCount
+        result = 31 * result + isForum.hashCode()
+        result = 31 * result + isSupergroup.hashCode()
+        result = 31 * result + (avatarUrl?.hashCode() ?: 0)
+        result = 31 * result + (avatarBytes?.contentHashCode() ?: 0)
+        return result
+    }
+}
+
+data class TvForumTopicItem(
+    val id: Int,
+    val title: String,
+    val iconColor: Int? = null,
+    val unreadCount: Int = 0,
+    val lastDateSec: Long = 0L,
+    val closed: Boolean = false,
+    val pinned: Boolean = false,
 )
 
 data class TvEpisodeInfo(

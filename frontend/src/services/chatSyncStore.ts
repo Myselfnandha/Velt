@@ -92,6 +92,7 @@ function createEmptyThread(scopeKey: string, accountId: string, canonicalPeerId:
 }
 
 function rebuildOrderedMessages(thread: ThreadSyncState): ChatMessage[] {
+  // keep optimistic sends pinned after confirmed messages until acked
   const confirmed = Array.from(thread.messagesById.values()).sort((a, b) => a.id - b.id);
   if (thread.optimisticByNonce.size === 0) {
     return confirmed;
@@ -115,9 +116,7 @@ function parseEditDateMs(editDate?: string | null): number {
 
 class ChatSyncStore {
   private threads = new Map<string, ThreadSyncState>();
-  // alias within an account (`accountId::alias` or `*::alias`) -> canonical scopeKey
   private aliasIndex = new Map<string, string>();
-  // Latest delta watermark per dialog key (`accountId::canonicalPeerId`) to beat stale full snapshots
   private dialogDeltaWatermarks = new Map<
     string,
     { patch: Partial<ChatItem>; lastMessageDate: number; rev: number; updatedAt: number }
@@ -143,7 +142,6 @@ class ChatSyncStore {
   private hydrationTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private hydrationAttempts = new Map<string, number>();
 
-  // Exposed counters for observability & performance benchmarks
   public stats = {
     reconcileCalls: 0,
     dedupedReconciles: 0,
@@ -298,7 +296,6 @@ class ChatSyncStore {
       try {
         u();
       } catch {
-        // Ignore teardown issues
       }
     }
     this.unsubs = [];
@@ -489,7 +486,6 @@ class ChatSyncStore {
       return false;
     }
 
-    // Reconcile matching optimistic message if this confirmed outgoing message matches it
     if (incoming.out && thread.optimisticByNonce.size > 0) {
       for (const [nonce, opt] of thread.optimisticByNonce.entries()) {
         const sameNonce = Boolean(incoming.client_nonce && incoming.client_nonce === nonce);
@@ -514,7 +510,6 @@ class ChatSyncStore {
         (typeof evRev === 'number' && prevRev > 0 && evRev < prevRev && source !== 'http' && source !== 'hydrate');
 
       if (isOlderStaleEdit) {
-        // Never allow an older/unedited arrival or reverse-order edit to overwrite a newer edit
         if (!prev.text_truncated) {
           thread.incompleteIds.delete(incoming.id);
         }
@@ -527,7 +522,6 @@ class ChatSyncStore {
         return false;
       }
 
-      // Never overwrite a complete locally cached message with a legacy truncated replay of same/older revision
       if (!prev.text_truncated && incomingTruncated) {
         const isStrictlyNewer =
           (!prev.edited && Boolean(incoming.edited)) ||
@@ -605,7 +599,6 @@ class ChatSyncStore {
     const msgs = Array.isArray(resp.messages) ? resp.messages : [];
     const editedUpdates = Array.isArray(resp.edited_updates) ? resp.edited_updates : [];
 
-    // Do NOT wipe loaded scrollback when initial/refresh runs unless thread had never loaded yet
     this.upsertMessageList(thread, msgs, 'http');
     if (editedUpdates.length > 0) {
       this.upsertMessageList(thread, editedUpdates, 'edit');
@@ -675,7 +668,6 @@ class ChatSyncStore {
     if (ack.message) {
       this.upsertSingleMessage(thread, { ...ack.message, client_nonce: clientNonce }, 'http');
     } else if (ack.message_id && ack.message_id > 0) {
-      // Wait for or trigger reconciliation if full message wasn't returned
       thread.highestObservedId = Math.max(thread.highestObservedId, ack.message_id);
       if (!thread.messagesById.has(ack.message_id)) {
         void this.reconcileThread(scopeKey, 'optimistic_ack');
@@ -750,7 +742,6 @@ class ChatSyncStore {
         const allSortedIds = Array.from(thread.messagesById.keys())
           .filter((id) => id > 0)
           .sort((a, b) => a - b);
-        // Send bounded sample covering newest 120 messages AND up to 80 older scrollback IDs (max 200)
         const newestSlice = allSortedIds.slice(-120);
         const olderPool = allSortedIds.slice(0, Math.max(0, allSortedIds.length - 120));
         const olderSlice = olderPool.length <= 80 ? olderPool : olderPool.slice(-80);
@@ -764,7 +755,6 @@ class ChatSyncStore {
           fetch_all: true,
         });
 
-        // Apply to normalized thread bucket even if user switched chats (isolated by scopeKey!)
         this.upsertMessageList(thread, resp.upserts || [], 'http');
         for (const delId of resp.deleted_ids || []) {
           thread.deletedIds.add(delId);
@@ -785,7 +775,6 @@ class ChatSyncStore {
         } else if (this.mtprotoDegraded || !socketService.isConnected) {
           this.syncHealth = typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'degraded';
         }
-        // Only clear UI busy flags if still active in current epoch
         if (this.activeEpoch === runEpoch || this.activeScopeKey === scopeKey) {
           thread.reconciling = false;
         }
@@ -934,7 +923,6 @@ class ChatSyncStore {
           }
           thread.hasMoreForward = false;
         } else if ((resp.messages?.length || 0) > 0 || (resp.deleted_ids?.length || 0) > 0) {
-          // Bounded progress towards remaining incomplete IDs (>50) or unreturned items
           this.scheduleHydrationRetry(scopeKey, 100);
         } else {
           this.scheduleHydrationRetry(scopeKey);
@@ -984,7 +972,6 @@ class ChatSyncStore {
     if (!changed) return;
 
     this.stats.wsMessagesApplied += 1;
-    // Detect gap if a WS push jumped >1 ID past reconciledBoundaryId or message was truncated in legacy replay
     if (
       thread.incompleteIds.size > 0 ||
       (msg.id > prevObserved && prevBoundary > 0 && msg.id - Math.max(prevObserved, prevBoundary) > 1)
@@ -1046,7 +1033,6 @@ class ChatSyncStore {
       const acct = normalizeAccount(ev.account_id);
       const scopeKey = this.lookupScopeKey(targetCid, acct, ev.aliases);
       if (scopeKey) {
-        // Ensure tombstone bucket exists even if delete-before-new arrived prior to initial thread open
         const thread = this.getThread(scopeKey, acct, targetCid);
         let removed = false;
         for (const id of deletedIds) {
@@ -1066,7 +1052,6 @@ class ChatSyncStore {
       let dirty = false;
       for (const thread of this.threads.values()) {
         for (const id of unattrIds) {
-          // Only private/group threads (non-channel) share account-wide msg IDs
           if (!thread.canonicalPeerId.startsWith('-100') && thread.messagesById.has(id)) {
             thread.deletedIds.add(id);
             thread.incompleteIds.delete(id);
@@ -1088,8 +1073,6 @@ class ChatSyncStore {
       this.patchDialogListEntry(String(cid), ev.aliases || [], { unread_count: ev.unread_count });
     }
   }
-
-  // Dialog list delta engine
 
   setDialogs(list: ChatItem[], fetchStartedAt?: number): void {
     const incoming = Array.isArray(list) ? list : [];
@@ -1284,7 +1267,7 @@ export function useThreadSyncState(chat: ChatItem): ThreadSyncState {
 }
 
 export function useSyncedDialogs(): { dialogs: ChatItem[]; health: SyncHealth } {
-  useSyncStoreVersion();
+  useSyncExternalStore(chatSyncStore.subscribe, chatSyncStore.getDialogsVersion, chatSyncStore.getDialogsVersion);
   return {
     dialogs: chatSyncStore.getDialogs(),
     health: chatSyncStore.getSyncHealth(),

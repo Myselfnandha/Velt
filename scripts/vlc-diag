@@ -34,6 +34,7 @@ def _read_dotenv_value(key: str) -> str:
 
 
 def _resolve_token() -> str:
+    # prefer env override, then .env, then the auto-generated local token file
     tok = os.getenv("API_AUTH_TOKEN", "").strip() or _read_dotenv_value("API_AUTH_TOKEN")
     if tok:
         return tok
@@ -68,6 +69,7 @@ def _request(method: str, path: str, token: str, port: str) -> dict:
 
 
 def main() -> None:
+    # thin cli wrapper around the local vlc freeze diagnostic endpoints
     if len(sys.argv) != 2 or sys.argv[1] not in ("mark", "latest"):
         print("Usage: ./scripts/vlc-diag [mark|latest]", file=sys.stderr)
         sys.exit(2)

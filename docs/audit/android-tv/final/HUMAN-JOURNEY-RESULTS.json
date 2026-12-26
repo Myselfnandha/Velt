@@ -1,0 +1,362 @@
+{
+  "single_back_from_settings_to_cinema": true,
+  "cinema_header_down_after_settings": true,
+  "cinema_right_from_dock_kept_focus": true,
+  "all_zero_lost_focus_in_after_steps": true,
+  "steps": [
+    {
+      "step": "01_launch",
+      "key": null,
+      "focus_count": 1,
+      "focused": [
+        {
+          "bounds": "[805,37][941,107]",
+          "text": "",
+          "desc": ""
+        }
+      ],
+      "texts": [
+        "TPot.G",
+        "PRO",
+        "Settings",
+        "Cinema",
+        "@myself_nandha",
+        "Chats (200)",
+        "Groups",
+        "Request Group | Tamil Web Series | Tv Series | Tv shows |Hindi | Telugu",
+        "1480",
+        "Auto Movie Bot Group",
+        "49",
+        "Watch",
+        "Newest"
+      ],
+      "pkgs": [
+        "com.tgpowersuite.app"
+      ]
+    },
+    {
+      "step": "02_up_to_header",
+      "key": "KEYCODE_DPAD_UP",
+      "focus_count": 1,
+      "focused": [
+        {
+          "bounds": "[57,253][513,325]",
+          "text": "",
+          "desc": ""
+        }
+      ],
+      "texts": [
+        "TPot.G",
+        "PRO",
+        "Cinema",
+        "Settings",
+        "@myself_nandha",
+        "Chats (416)",
+        "Groups",
+        "Auto Movie Bot Group",
+        "49",
+        "Watch",
+        "Tg_Upload",
+        "T",
+        "Tg_Upload",
+        "\ud83d\udca0 MB Studios \ud83d\udca0"
+      ],
+      "pkgs": [
+        "com.tgpowersuite.app"
+      ]
+    },
+    {
+      "step": "02b_up_to_header_2",
+      "key": "KEYCODE_DPAD_UP",
+      "focus_count": 1,
+      "focused": [
+        {
+          "bounds": "[371,122][437,187]",
+          "text": "",
+          "desc": ""
+        }
+      ],
+      "texts": [
+        "TPot.G",
+        "PRO",
+        "Cinema",
+        "Settings",
+        "@myself_nandha",
+        "Chats (416)",
+        "Groups",
+        "Request Group | Tamil Web Series | Tv Series | Tv shows |Hindi | Telugu",
+        "1480",
+        "Auto Movie Bot Group",
+        "49",
+        "Watch",
+        "Tg_Upload",
+        "T"
+      ],
+      "pkgs": [
+        "com.tgpowersuite.app"
+      ]
+    },
+    {
+      "step": "03_right_to_settings",
+      "key": "KEYCODE_DPAD_RIGHT",
+      "focus_count": 1,
+      "focused": [
+        {
+          "bounds": "[418,122][484,187]",
+          "text": "",
+          "desc": ""
+        }
+      ],
+      "texts": [
+        "TPot.G",
+        "PRO",
+        "Cinema",
+        "Settings",
+        "@myself_nandha",
+        "Chats (416)",
+        "Groups",
+        "Request Group | Tamil Web Series | Tv Series | Tv shows |Hindi | Telugu",
+        "1480",
+        "Auto Movie Bot Group",
+        "49",
+        "Watch",
+        "Tg_Upload",
+        "T"
+      ],
+      "pkgs": [
+        "com.tgpowersuite.app"
+      ]
+    },
+    {
+      "step": "04_ok_open_settings",
+      "key": "KEYCODE_DPAD_CENTER",
+      "focus_count": 1,
+      "focused": [
+        {
+          "bounds": "[430,193][654,289]",
+          "text": "",
+          "desc": ""
+        }
+      ],
+      "texts": [
+        "All",
+        "Channels",
+        "Groups",
+        "Supergroups",
+        "Private",
+        "Bots"
+      ],
+      "pkgs": [
+        "com.tgpowersuite.app"
+      ]
+    },
+    {
+      "step": "05_settings_down_1",
+      "key": "KEYCODE_DPAD_DOWN",
+      "focus_count": 1,
+      "focused": [
+        {
+          "bounds": "[430,289][654,385]",
+          "text": "",
+          "desc": ""
+        }
+      ],
+      "texts": [
+        "All",
+        "Channels",
+        "Groups",
+        "Supergroups",
+        "Private",
+        "Bots"
+      ],
+      "pkgs": [
+        "com.tgpowersuite.app"
+      ]
+    },
+    {
+      "step": "06_settings_down_2",
+      "key": "KEYCODE_DPAD_DOWN",
+      "focus_count": 1,
+      "focused": [
+        {
+          "bounds": "[430,385][654,481]",
+          "text": "",
+          "desc": ""
+        }
+      ],
+      "texts": [
+        "All",
+        "Channels",
+        "Groups",
+        "Supergroups",
+        "Private",
+        "Bots"
+      ],
+      "pkgs": [
+        "com.tgpowersuite.app"
+      ]
+    },
+    {
+      "step": "07_settings_down_3",
+      "key": "KEYCODE_DPAD_DOWN",
+      "focus_count": 1,
+      "focused": [
+        {
+          "bounds": "[430,481][654,577]",
+          "text": "",
+          "desc": ""
+        }
+      ],
+      "texts": [
+        "All",
+        "Channels",
+        "Groups",
+        "Supergroups",
+        "Private",
+        "Bots"
+      ],
+      "pkgs": [
+        "com.tgpowersuite.app"
+      ]
+    },
+    {
+      "step": "08_settings_down_4",
+      "key": "KEYCODE_DPAD_DOWN",
+      "focus_count": 1,
+      "focused": [
+        {
+          "bounds": "[430,577][654,673]",
+          "text": "",
+          "desc": ""
+        }
+      ],
+      "texts": [
+        "All",
+        "Channels",
+        "Groups",
+        "Supergroups",
+        "Private",
+        "Bots"
+      ],
+      "pkgs": [
+        "com.tgpowersuite.app"
+      ]
+    },
+    {
+      "step": "09_settings_down_5",
+      "key": "KEYCODE_DPAD_DOWN",
+      "focus_count": 1,
+      "focused": [
+        {
+          "bounds": "[430,673][654,769]",
+          "text": "",
+          "desc": ""
+        }
+      ],
+      "texts": [
+        "All",
+        "Channels",
+        "Groups",
+        "Supergroups",
+        "Private",
+        "Bots"
+      ],
+      "pkgs": [
+        "com.tgpowersuite.app"
+      ]
+    },
+    {
+      "step": "10_single_back_to_cinema",
+      "key": "KEYCODE_BACK",
+      "focus_count": 1,
+      "focused": [
+        {
+          "bounds": "[418,122][484,187]",
+          "text": "",
+          "desc": ""
+        }
+      ],
+      "texts": [
+        "TPot.G",
+        "PRO",
+        "Cinema",
+        "Settings",
+        "@myself_nandha",
+        "Chats (416)",
+        "Groups",
+        "Request Group | Tamil Web Series | Tv Series | Tv shows |Hindi | Telugu",
+        "1480",
+        "Auto Movie Bot Group",
+        "49",
+        "Watch",
+        "Tg_Upload",
+        "T"
+      ],
+      "pkgs": [
+        "com.tgpowersuite.app"
+      ]
+    },
+    {
+      "step": "11_cinema_down_after_settings",
+      "key": "KEYCODE_DPAD_DOWN",
+      "focus_count": 1,
+      "focused": [
+        {
+          "bounds": "[57,253][513,325]",
+          "text": "",
+          "desc": ""
+        }
+      ],
+      "texts": [
+        "TPot.G",
+        "PRO",
+        "Cinema",
+        "Settings",
+        "@myself_nandha",
+        "Chats (416)",
+        "Groups",
+        "Auto Movie Bot Group",
+        "49",
+        "Watch",
+        "Tg_Upload",
+        "T",
+        "Tg_Upload",
+        "\ud83d\udca0 MB Studios \ud83d\udca0"
+      ],
+      "pkgs": [
+        "com.tgpowersuite.app"
+      ]
+    },
+    {
+      "step": "12_cinema_right_from_dock",
+      "key": "KEYCODE_DPAD_RIGHT",
+      "focus_count": 1,
+      "focused": [
+        {
+          "bounds": "[465,122][531,187]",
+          "text": "",
+          "desc": ""
+        }
+      ],
+      "texts": [
+        "TPot.G",
+        "PRO",
+        "Cinema",
+        "Settings",
+        "@myself_nandha",
+        "Chats (416)",
+        "Groups",
+        "Request Group | Tamil Web Series | Tv Series | Tv shows |Hindi | Telugu",
+        "1480",
+        "Auto Movie Bot Group",
+        "49",
+        "Watch",
+        "Tg_Upload",
+        "T"
+      ],
+      "pkgs": [
+        "com.tgpowersuite.app"
+      ]
+    }
+  ]
+}

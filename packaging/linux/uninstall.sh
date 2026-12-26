@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# ==============================================================================
-# Velt — Clean Linux Uninstaller
-# ==============================================================================
 
 set -e
 
@@ -12,10 +9,10 @@ BLUE='\033[0;34m'
 NC='\033[0m'
 
 echo -e "\n${BLUE}======================================================${NC}"
-echo -e "${BLUE}  🗑️  Uninstalling Velt${NC}"
+echo -e "${BLUE}  🗑️  Uninstalling TPot.G${NC}"
 echo -e "${BLUE}======================================================${NC}\n"
 
-# Stop and disable systemd services (main + tray + rust sidecar)
+# stop and remove all user units before deleting files so nothing respawns
 for UNIT in tg-power-suite-tray.service tg-power-suite.service tg-rust-core.service; do
     if systemctl --user is-active --quiet "$UNIT" 2>/dev/null; then
         echo -e "${YELLOW}[+] Stopping $UNIT...${NC}"
@@ -32,7 +29,6 @@ for UNIT in tg-power-suite-tray.service tg-power-suite.service tg-rust-core.serv
 done
 systemctl --user daemon-reload 2>/dev/null || true
 
-# Remove desktop & autostart launchers
 for DESKTOP_FILE in \
     "$HOME/.local/share/applications/tg-power-suite.desktop" \
     "$HOME/.local/share/applications/tg-power-suite-tray.desktop" \
@@ -43,19 +39,16 @@ for DESKTOP_FILE in \
     fi
 done
 
-# Remove icon
 if [ -f "$HOME/.local/share/icons/hicolor/256x256/apps/tg-power-suite.png" ]; then
     rm -f "$HOME/.local/share/icons/hicolor/256x256/apps/tg-power-suite.png"
     echo -e "${GREEN}[OK] Removed application icon${NC}"
 fi
 
-# Remove CLI wrapper
 if [ -f "$HOME/.local/bin/tg-power-suite" ]; then
     rm -f "$HOME/.local/bin/tg-power-suite"
     echo -e "${GREEN}[OK] Removed CLI wrapper${NC}"
 fi
 
-# Update desktop database
 update-desktop-database "$HOME/.local/share/applications/" 2>/dev/null || true
 
-echo -e "\n${GREEN}✅ Velt uninstalled successfully.${NC}\n"
+echo -e "\n${GREEN}✅ TPot.G uninstalled successfully.${NC}\n"

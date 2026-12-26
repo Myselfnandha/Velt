@@ -138,6 +138,7 @@ def test_vlc_progress_bar_color_classification():
     assert classify(97.9) == "bg-emerald-500"
 
 
+# live http polling updates resume progress and clears finished items at batch completion
 @pytest.mark.asyncio
 async def test_vlc_live_http_telemetry_sync_and_batch_completion(monkeypatch):
     """Verify VLC Lua HTTP polling captures exact playback timestamps, batch item transitions, and 98% auto-purge."""
@@ -228,7 +229,6 @@ async def test_vlc_live_http_telemetry_sync_and_batch_completion(monkeypatch):
             items_meta=items_meta,
         )
 
-        # Episode 1 hit 98.5% -> auto-purged; Episode 2 paused/exited at 120s/1000s -> preserved for exact resume
         assert await playback_tracker.aget_playback_progress(cid, 1001) is None
         ep2 = await playback_tracker.aget_playback_progress(cid, 1002)
         assert ep2 is not None

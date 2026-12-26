@@ -25,7 +25,6 @@ def test_playback_tracker_chunk_persistence(tmp_path, monkeypatch):
     monkeypatch.setattr("app.services.playback_tracker.DB_PATH", test_db)
     tracker = PlaybackTracker()
 
-    # 1. Simulate video playback at chunk 100 (50MB in, 300s into movie)
     tracker.update_progress(
         chat_id="123456",
         message_id=789,
@@ -43,7 +42,6 @@ def test_playback_tracker_chunk_persistence(tmp_path, monkeypatch):
     assert prog["last_byte_offset"] == 50 * 1024 * 1024
     assert prog["last_position_seconds"] == 300.0
 
-    # 2. Verify that subsequent header probe reads (offset 0..16MB) DO NOT reset watch position to 0
     tracker.update_byte_progress(
         chat_id="123456",
         message_id=789,
@@ -56,7 +54,6 @@ def test_playback_tracker_chunk_persistence(tmp_path, monkeypatch):
     assert prog2["last_position_seconds"] == 300.0
     assert prog2["last_chunk_index"] == 100
 
-    # 3. Verify that continue watching returns the item with chunk information
     cw = tracker.get_continue_watching()
     assert len(cw) >= 1
     item = next(i for i in cw if i["message_id"] == 789)

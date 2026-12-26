@@ -48,6 +48,7 @@ async def test_adversarial_rust_bridge_non_blocking_event_loop():
     assert proc.poll() is not None
 
 
+# repeated startup/shutdown cycles with queued tasks must not leak background coroutines
 @pytest.mark.asyncio
 async def test_adversarial_lifespan_repeated_cycles_under_queued_tasks(tmp_path):
     os.environ["TG_TEST_MODE"] = "1"
@@ -140,6 +141,7 @@ async def test_adversarial_queue_manager_active_upload_cancellation(tmp_path):
         assert qm._is_running is False
 
 
+# stale or foreign pid locks shouldnt block startup or let two instances stomp each other
 def test_adversarial_pid_lock_isolation_and_edge_cases(tmp_path):
     test_data = tmp_path / "data"
     test_pid = test_data / "test.pid"

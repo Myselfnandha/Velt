@@ -12,7 +12,7 @@ import java.security.SecureRandom
 object RustCoreBridge {
 
     private const val LIBRARY_NAME = "tg_core"
-    private const val TOKEN_BYTES = 32 // 64 hex chars
+    private const val TOKEN_BYTES = 32
 
     private val lock = Any()
     private val secureRandom = SecureRandom()
@@ -66,7 +66,22 @@ object RustCoreBridge {
     external fun nativeClearCache(): Long
 
     @JvmStatic
+    external fun nativeMintStreamToken(chatId: Long, messageId: Long): String
+
+    @JvmStatic
     external fun nativeGetLastError(): String
+
+    /**
+     * Mints a short-lived, single-stream query token (`?st=<token>`) scoped to
+     * ([chatId], [messageId]) for external players that ignore custom HTTP headers.
+     * Returns null if the native server is not running or the bundled `.so` predates this method.
+     */
+    fun mintStreamToken(chatId: Long, messageId: Long): String? {
+        if (!isLibraryLoaded || !isRunning) return null
+        return runCatching { nativeMintStreamToken(chatId, messageId) }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+    }
 
     /**
      * Starts the embedded Rust HTTP/MTProto engine if not already running.

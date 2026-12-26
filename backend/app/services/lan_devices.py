@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 _LOCK = threading.Lock()
-DEFAULT_DEVICE_TTL_SECS = 30 * 24 * 3600  # 30 days
+DEFAULT_DEVICE_TTL_SECS = 30 * 24 * 3600
 
 
 def _store_path() -> Path:
@@ -71,6 +71,7 @@ def issue_device_token(
         "last_used_at": now,
         "revoked": False,
     }
+    # keep revoked entries for a week for audit visibility before pruning them
     with _LOCK:
         records = [r for r in _load_records() if not r.get("revoked") or (now - r.get("created_at", 0)) < 7 * 86400]
         records.append(record)

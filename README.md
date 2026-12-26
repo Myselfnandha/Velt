@@ -1,18 +1,18 @@
-# Velt
+# TPot.G
 
-[![CI](https://github.com/Myselfnandha/Velt/actions/workflows/ci.yml/badge.svg)](https://github.com/Myselfnandha/Velt/actions/workflows/ci.yml)
-[![Release](https://github.com/Myselfnandha/Velt/actions/workflows/release.yml/badge.svg)](https://github.com/Myselfnandha/Velt/actions/workflows/release.yml)
-[![Android APK](https://github.com/Myselfnandha/Velt/actions/workflows/android-apk.yml/badge.svg)](https://github.com/Myselfnandha/Velt/actions/workflows/android-apk.yml)
+[![Checks](https://github.com/Myselfnandha/TPot.G/actions/workflows/checks.yml/badge.svg)](https://github.com/Myselfnandha/TPot.G/actions/workflows/checks.yml)
+[![Desktop Release](https://github.com/Myselfnandha/TPot.G/actions/workflows/desktop.yml/badge.svg)](https://github.com/Myselfnandha/TPot.G/actions/workflows/desktop.yml)
+[![Android](https://github.com/Myselfnandha/TPot.G/actions/workflows/android.yml/badge.svg)](https://github.com/Myselfnandha/TPot.G/actions/workflows/android.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Velt** is a local-first, zero-configuration Telegram media streaming, high-throughput transfer, and cinema suite. It pairs a **Rust MTProto streaming core** (`tg-rust-core`) with a **Python FastAPI/Telethon backend**, a **React 19 + TypeScript web/desktop UI**, and **native Android Phone & Android TV (Leanback) clients**.
+**TPot.G** is a local-first, zero-configuration Telegram media streaming, high-throughput transfer, and cinema suite. It pairs a **Rust MTProto streaming core** (`tg-rust-core`) with a **Python FastAPI/Telethon backend**, a **React 19 + TypeScript web/desktop UI**, and **native Android Phone & Android TV (Leanback) clients**.
 
 ---
 
 ## Quick Navigation
 
 - [Platform Dashboard Previews](#platform-dashboard-previews)
-- [Using Velt (User Guide)](#using-velt-user-guide)
+- [Using TPot.G (User Guide)](#using-tpotg-user-guide)
 - [Architecture](#architecture)
 - [Core Engineering Highlights](#core-engineering-highlights)
 - [Installation & Downloads](#installation--downloads)
@@ -23,7 +23,7 @@
 
 ---
 
-## Using Velt (User Guide)
+## Using TPot.G (User Guide)
 
 1. **Install & Launch**:
    - Download the installer or binary for your OS from [GitHub Releases](#prebuilt-release-artifacts) (or start the [Docker container](#docker-quick-start)).
@@ -110,7 +110,7 @@ flowchart LR
 
 ### Prebuilt Release Artifacts
 
-Download the latest release for your platform from [GitHub Releases](https://github.com/Myselfnandha/Velt/releases):
+Download the latest release for your platform from [GitHub Releases](https://github.com/Myselfnandha/TPot.G/releases):
 
 | Platform | Architecture | Artifact Name |
 | :--- | :--- | :--- |
@@ -120,8 +120,8 @@ Download the latest release for your platform from [GitHub Releases](https://git
 | **macOS** | `x86_64`, `arm64` | `TPot.G-<version>-macos-<arch>.dmg` |
 | **Windows** (Installer) | `x86_64` | `TPot.G-<version>-windows-x86_64-setup.exe` |
 | **Windows** (Portable) | `x86_64` | `TPot.G-<version>-windows-x86_64-portable.zip` |
-| **Android Phone** | `arm64-v8a` | `TPot.G-<version>-android-phone-arm64-v8a.apk` |
-| **Android TV (Leanback)** | `arm64-v8a` | `TPot.G-<version>-android-tv-arm64-v8a.apk` |
+| **Android Phone** | `universal` (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) | `TPot.G-<version>-android-phone-universal.apk` |
+| **Android TV (Leanback)** | `universal` (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`) | `TPot.G-<version>-android-tv-universal.apk` |
 
 Every release includes `SHA256SUMS.txt` for checksum verification.
 
@@ -151,8 +151,8 @@ Open `http://127.0.0.1:8088` and sign in via QR code or phone + OTP/2FA.
 ### Build from Source
 
 ```bash
-git clone https://github.com/Myselfnandha/Velt.git
-cd Velt
+git clone https://github.com/Myselfnandha/TPot.G.git
+cd T.pot.g
 cp .env.example .env
 # Set TG_API_ID and TG_API_HASH from https://my.telegram.org
 
@@ -223,17 +223,17 @@ cd ..
 ## Safety, Security & Responsible Use
 
 > [!IMPORTANT]
-> **Not affiliated with Telegram**: Velt is an independent open-source client and local media tool built on top of the public MTProto protocol. It is **not** endorsed by, affiliated with, or supported by Telegram FZ-LLC.
+> **Not affiliated with Telegram**: TPot.G is an independent open-source client and local media tool built on top of the public MTProto protocol. It is **not** endorsed by, affiliated with, or supported by Telegram FZ-LLC.
 
 ### 1. What You Must Know First (TL;DR)
 
-- **Bring your own credentials**: Velt connects directly to Telegram DCs using your own Telegram account and `TG_API_ID` / `TG_API_HASH` from [my.telegram.org](https://my.telegram.org). There is no central Velt cloud server.
+- **Bring your own credentials**: TPot.G connects directly to Telegram DCs using your own Telegram account and `TG_API_ID` / `TG_API_HASH` from [my.telegram.org](https://my.telegram.org). There is no central TPot.G cloud server.
 - **Local-first by default**: Backend (`127.0.0.1:8088`) and Rust core (`127.0.0.1:8099`) bind strictly to loopback unless you explicitly opt in to LAN access (`HOST=0.0.0.0`).
 - **Protect your session files**: Anyone with your `*.session*` or `rust_session_*.db*` files can act as your Telegram account. Never commit, share, or upload them in bug reports.
 
 ### 2. Legal & Responsible Use
 
-- You are solely responsible for ensuring your use of Velt complies with Telegram's [Terms of Service](https://telegram.org/tos), API Terms of Service, and all applicable local, national, and international laws.
+- You are solely responsible for ensuring your use of TPot.G complies with Telegram's [Terms of Service](https://telegram.org/tos), API Terms of Service, and all applicable local, national, and international laws.
 - Only stream, index, or download media you own, have explicit permission to access, or are legally permitted to view.
 
 ### 3. Telegram Account Safety
@@ -272,27 +272,27 @@ cd ..
 
 ### 5. Privacy
 
-- **Zero telemetry**: Velt does not collect analytics, crash reports, or usage telemetry.
+- **Zero telemetry**: TPot.G does not collect analytics, crash reports, or usage telemetry.
 - **Direct connections only**: All Telegram traffic goes directly between your machine/device and Telegram's DCs.
-- **Optional external requests**: The only non-Telegram outbound requests are optional GitHub Release checks (`api.github.com/repos/Myselfnandha/Velt/releases/latest`) when checking for updates.
+- **Optional external requests**: The only non-Telegram outbound requests are optional GitHub Release checks (`api.github.com/repos/Myselfnandha/TPot.G/releases/latest`) when checking for updates.
 
 ### 6. Updates & Supply Chain
 
 - Desktop/server auto-updates (`POST /api/system/update/install`) verify downloaded artifacts against `SHA256SUMS.txt` with **fail-closed** enforcement before launching platform installers.
-- Official release binaries, APKs, and `SHA256SUMS.txt` are published exclusively via [GitHub Actions](.github/workflows/release.yml) on [GitHub Releases](https://github.com/Myselfnandha/Velt/releases), and container images are published to `ghcr.io/myselfnandha/tpot.g:latest`.
+- Official release binaries, APKs, and `SHA256SUMS.txt` are published exclusively via GitHub Actions ([desktop.yml](.github/workflows/desktop.yml), [android.yml](.github/workflows/android.yml)) on [GitHub Releases](https://github.com/Myselfnandha/TPot.G/releases), and container images are published to `ghcr.io/myselfnandha/tpot.g:latest`.
 
 ### 7. Reporting a Vulnerability
 
-If you discover a security vulnerability, **do not** open a public GitHub issue. Report it privately using [GitHub Security Advisories](https://github.com/Myselfnandha/Velt/security/advisories/new) with reproduction steps and affected versions. Never include `.session*` files, `.env` files, or personal chat IDs in reports.
+If you discover a security vulnerability, **do not** open a public GitHub issue. Report it privately using [GitHub Security Advisories](https://github.com/Myselfnandha/TPot.G/security/advisories/new) with reproduction steps and affected versions. Never include `.session*` files, `.env` files, or personal chat IDs in reports.
 
 ### 8. Disclaimer
 
 > [!CAUTION]
 > ## ⚠️ IMPORTANT LEGAL, ACCOUNT & SAFETY DISCLAIMER — READ BEFORE USE
 >
-> **USE AT YOUR OWN RISK.** Velt is provided **"AS IS"**, WITHOUT WARRANTY OF ANY KIND, express or implied, including warranties of merchantability, fitness for a particular purpose, or non-infringement (see [LICENSE](LICENSE)).
+> **USE AT YOUR OWN RISK.** TPot.G is provided **"AS IS"**, WITHOUT WARRANTY OF ANY KIND, express or implied, including warranties of merchantability, fitness for a particular purpose, or non-infringement (see [LICENSE](LICENSE)).
 >
-> - **NO AFFILIATION & NO CONTENT HOSTED**: Velt is an independent, unofficial client for the public Telegram MTProto protocol. It is **not** affiliated with, endorsed by, or supported by Telegram FZ-LLC, and it hosts, indexes, or distributes **zero** media.
+> - **NO AFFILIATION & NO CONTENT HOSTED**: TPot.G is an independent, unofficial client for the public Telegram MTProto protocol. It is **not** affiliated with, endorsed by, or supported by Telegram FZ-LLC, and it hosts, indexes, or distributes **zero** media.
 > - **ACCOUNT LIMITS & BAN RISK**: Heavy automated indexing, mass downloads, or concurrent scanners on the same account can trigger Telegram `FLOOD_WAIT` rate limits, session revocations, or permanent account bans. **You are solely responsible** for your Telegram account and API credentials.
 > - **COPYRIGHT & LEGAL LIABILITY**: You are strictly responsible for ensuring every file you access, stream, or download complies with Telegram's Terms of Service and applicable copyright laws. The authors and contributors assume **NO LIABILITY** for account restrictions, bans, data loss, security misconfigurations (such as exposing local ports or session files), or misuse by any user.
 

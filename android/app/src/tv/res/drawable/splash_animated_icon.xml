@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="108dp"
+            android:height="108dp"
+            android:viewportWidth="108"
+            android:viewportHeight="108">
+
+            <!-- Expanding pulse ring -->
+            <group
+                android:name="pulse_ring_group"
+                android:pivotX="54"
+                android:pivotY="54"
+                android:scaleX="0.95"
+                android:scaleY="0.95">
+                <path
+                    android:name="pulse_ring_path"
+                    android:pathData="M45,36 L63,36 A9,9 0 0 1 72,45 L72,63 A9,9 0 0 1 63,72 L45,72 A9,9 0 0 1 36,63 L36,45 A9,9 0 0 1 45,36 Z"
+                    android:strokeAlpha="0.6"
+                    android:strokeColor="#FF21C8AB"
+                    android:strokeWidth="1.4" />
+            </group>
+
+            <!-- Breathing TPot.G squircle badge -->
+            <group
+                android:name="badge_group"
+                android:pivotX="54"
+                android:pivotY="54"
+                android:scaleX="0.92"
+                android:scaleY="0.92">
+                <path android:pathData="M45,36 L63,36 A9,9 0 0 1 72,45 L72,63 A9,9 0 0 1 63,72 L45,72 A9,9 0 0 1 36,63 L36,45 A9,9 0 0 1 45,36 Z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient
+                            android:endX="72"
+                            android:endY="36"
+                            android:startX="36"
+                            android:startY="72"
+                            android:type="linear">
+                            <item android:color="#FF21C8AB" android:offset="0.0" />
+                            <item android:color="#FF65EBD4" android:offset="1.0" />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+
+                <group
+                    android:pivotX="54"
+                    android:pivotY="54"
+                    android:rotation="-12">
+                    <path
+                        android:fillColor="#FF090A0C"
+                        android:pathData="M45,46 L64,54 L45,62 L47.6,55.3 L58,54 L47.6,52.7 Z" />
+                </group>
+            </group>
+        </vector>
+    </aapt:attr>
+
+    <!-- Pulse ring expand -->
+    <target android:name="pulse_ring_group">
+        <aapt:attr name="android:animation">
+            <set android:ordering="together">
+                <objectAnimator
+                    android:duration="850"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleX"
+                    android:valueFrom="0.95"
+                    android:valueTo="1.55"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="850"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleY"
+                    android:valueFrom="0.95"
+                    android:valueTo="1.55"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+
+    <!-- Pulse ring fade out -->
+    <target android:name="pulse_ring_path">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="850"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="strokeAlpha"
+                android:valueFrom="0.65"
+                android:valueTo="0.0"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+
+    <!-- Subtle icon scale breathe -->
+    <target android:name="badge_group">
+        <aapt:attr name="android:animation">
+            <set android:ordering="together">
+                <objectAnimator
+                    android:duration="520"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleX"
+                    android:valueFrom="0.90"
+                    android:valueTo="1.0"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="520"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleY"
+                    android:valueFrom="0.90"
+                    android:valueTo="1.0"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>

@@ -9,7 +9,6 @@ import hashlib
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-# Bootstrap backend directory into sys.path
 TEST_DIR = Path(__file__).resolve().parent
 BACKEND_DIR = TEST_DIR.parent
 if str(BACKEND_DIR) not in sys.path:
@@ -55,7 +54,6 @@ async def create_test_session():
     await test_engine.dispose()
 
 
-# 1. Database creation and migration test
 @pytest.mark.asyncio
 async def test_db_creation_and_migration():
     """Verifies that all Milestone 1 tables and relationships exist in schema."""
@@ -76,7 +74,6 @@ async def test_db_creation_and_migration():
             assert t in tables, f"Expected table {t} missing from schema"
 
 
-# 2. Tenant isolation test
 @pytest.mark.asyncio
 async def test_tenant_isolation():
     """Ensures that User B cannot access, read, or delete User A's Telegram accounts or vault sessions."""
@@ -97,20 +94,16 @@ async def test_tenant_isolation():
         await vault_repo.save_session(user_a.id, acc_a.id, mock_token)
         await session.commit()
 
-        # User B attempts to access User A's session -> Must raise PermissionError
         with pytest.raises(PermissionError):
             await vault_repo.load_session(user_b.id, acc_a.id)
 
-        # User B attempts to delete User A's account -> Must fail and return False
         deleted = await tg_repo.delete_scoped(acc_a.id, user_b.id)
         assert deleted is False
 
-        # Verify User A's session remains intact
         restored = await vault_repo.load_session(user_a.id, acc_a.id)
         assert restored == mock_token
 
 
-# 3. Encryption/decryption round-trip
 def test_encryption_roundtrip():
     """Verifies AES-256-GCM encryption and decryption round-trip."""
     tenant_id = uuid.uuid4()
@@ -125,7 +118,6 @@ def test_encryption_roundtrip():
     assert decrypted == original_session
 
 
-# 4. Wrong-key rejection
 def test_wrong_key_rejection():
     """Verifies that decrypting with the wrong cryptographic key fails closed."""
     tenant_id = uuid.uuid4()
@@ -137,20 +129,17 @@ def test_wrong_key_rejection():
     key2 = AESGCM.generate_key(bit_length=256)
     km.register_key(2, key2)
 
-    # Encrypt with Key 1
     aes1 = AESGCM(key1)
     nonce = os.urandom(12)
     from app.security.encryption import build_aad
     aad = build_aad(tenant_id, account_id, 1)
     ct = aes1.encrypt(nonce, original_session.encode("utf-8"), aad)
 
-    # Attempt decrypt with Key 2
     aes2 = AESGCM(key2)
     with pytest.raises(Exception):
         aes2.decrypt(nonce, ct, aad)
 
 
-# 5. Ciphertext tampering rejection
 def test_ciphertext_tampering_rejection():
     """Verifies that flipping even a single bit in the ciphertext causes immediate rejection."""
     tenant_id = uuid.uuid4()
@@ -159,7 +148,6 @@ def test_ciphertext_tampering_rejection():
 
     ciphertext, nonce, key_ver = encrypt_session_string(original_session, tenant_id, account_id)
 
-    # Flip the last byte
     tampered = bytearray(ciphertext)
     tampered[-1] ^= 0x01
     tampered_bytes = bytes(tampered)
@@ -168,7 +156,6 @@ def test_ciphertext_tampering_rejection():
         decrypt_session_string(tampered_bytes, nonce, tenant_id, account_id, key_ver)
 
 
-# 6. Cross-tenant decryption rejection
 def test_cross_tenant_decryption_rejection():
     """Verifies that ciphertext generated for Tenant A cannot be decrypted by Tenant B (AAD mismatch)."""
     tenant_a = uuid.uuid4()
@@ -182,7 +169,6 @@ def test_cross_tenant_decryption_rejection():
         decrypt_session_string(ciphertext, nonce, tenant_b, account_id, key_ver)
 
 
-# 7. Duplicate Telegram account prevention
 @pytest.mark.asyncio
 async def test_duplicate_telegram_account_prevention():
     """Enforces global uniqueness of Telegram user IDs and single primary account per tenant."""
@@ -193,23 +179,18 @@ async def test_duplicate_telegram_account_prevention():
         user1 = await u_repo.create_user(display_name="User 1")
         user2 = await u_repo.create_user(display_name="User 2")
 
-        # User 1 links TG ID 777
         await tg_repo.create_account(user1.id, 777, role="primary")
 
-        # User 2 attempts to link the SAME TG ID 777 -> Must raise DuplicateTelegramAccountError
         with pytest.raises(DuplicateTelegramAccountError):
             await tg_repo.create_account(user2.id, 777, role="primary")
 
-        # User 1 attempts to add a second primary account -> Must raise PrimaryAccountConflictError
         with pytest.raises(PrimaryAccountConflictError):
             await tg_repo.create_account(user1.id, 888, role="primary")
 
-        # User 1 adds a secondary account with role='turbo' -> Allowed
         turbo_acc = await tg_repo.create_account(user1.id, 888, role="turbo")
         assert turbo_acc.role == "turbo"
 
 
-# 8. Concurrent session updates
 @pytest.mark.asyncio
 async def test_concurrent_session_updates():
     """Verifies optimistic concurrency control on vault session updates."""
@@ -221,20 +202,16 @@ async def test_concurrent_session_updates():
         user = await u_repo.create_user(display_name="Concurrency User")
         acc = await tg_repo.create_account(user.id, 5555, role="primary")
 
-        # Initial save -> Version 1
         v1 = await vault_repo.save_session(user.id, acc.id, "session_token_initial")
         assert v1 == 1
 
-        # Save with matching expected_version -> Version 2
         v2 = await vault_repo.save_session(user.id, acc.id, "session_token_v2", expected_version=1)
         assert v2 == 2
 
-        # Save with stale expected_version (1 instead of 2) -> Must raise VaultConcurrencyError
         with pytest.raises(VaultConcurrencyError):
             await vault_repo.save_session(user.id, acc.id, "session_token_stale", expected_version=1)
 
 
-# 9. Session schema compatibility
 def test_session_schema_compatibility():
     """Verifies that an exported StringSession can be re-parsed by Telethon StringSession parser."""
     tenant_id = uuid.uuid4()
@@ -248,7 +225,6 @@ def test_session_schema_compatibility():
     ct, n, kv = encrypt_session_string(exported, tenant_id, account_id)
     recovered = decrypt_session_string(ct, n, tenant_id, account_id, kv)
 
-    # Re-initialize Telethon StringSession from recovered string
     parsed = StringSession(recovered)
     assert parsed.dc_id == 2
     assert parsed.server_address == "149.154.167.51"
@@ -256,7 +232,6 @@ def test_session_schema_compatibility():
     assert parsed.auth_key.key == dummy_str.auth_key.key
 
 
-# 10. Backup restoration test
 def test_backup_restoration(tmp_path: Path):
     """Verifies that an AES-GCM encrypted backup archive can be created, decrypted, and extracted."""
     import tarfile
@@ -293,7 +268,7 @@ def test_backup_restoration(tmp_path: Path):
     assert restored_session.read_bytes() == b"SYNTHETIC_SQLITE_SESSION_HEADER"
 
 
-# 11. Container restart persistence simulation
+# simulate a full restart to confirm sqlite state and sessions survive cleanly
 @pytest.mark.asyncio
 async def test_container_restart_persistence():
     """
@@ -311,7 +286,6 @@ async def test_container_restart_persistence():
         tg_id = 99887766
         mock_session_str = "1BAP4_persistent_session_token_xyz"
 
-        # --- Boot 1: Store credentials ---
         engine1 = create_async_engine(db_url)
         async with engine1.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
@@ -328,10 +302,8 @@ async def test_container_restart_persistence():
             await vault_repo.save_session(owner_id, acc_id, mock_session_str)
             await session1.commit()
 
-        # Simulate container teardown: dispose engine
         await engine1.dispose()
 
-        # --- Boot 2: Fresh container starts with new memory ---
         engine2 = create_async_engine(db_url)
         sessionmaker2 = async_sessionmaker(engine2, expire_on_commit=False)
         async with sessionmaker2() as session2:
@@ -342,7 +314,6 @@ async def test_container_restart_persistence():
         await engine2.dispose()
 
 
-# 12. Fail-closed database errors
 @pytest.mark.asyncio
 async def test_fail_closed_database_errors():
     """Verifies that missing records or empty strings raise errors and NEVER write to .env or return dummy sessions."""
@@ -357,11 +328,9 @@ async def test_fail_closed_database_errors():
         non_existent_user = uuid.uuid4()
         non_existent_acc = uuid.uuid4()
 
-        # Loading non-existent account must raise PermissionError / FileNotFoundError
         with pytest.raises((PermissionError, FileNotFoundError)):
             await vault_repo.load_session(non_existent_user, non_existent_acc)
 
-        # Empty string save must raise ValueError
         with pytest.raises(ValueError):
             await vault_repo.save_session(user.id, acc.id, "")
 
@@ -369,7 +338,7 @@ async def test_fail_closed_database_errors():
             await vault_repo.save_session(user.id, acc.id, "   ")
 
 
-# 13. Legacy session migrator live and rollback test
+# older session layouts migrate once and stay untouched on subsequent startups
 @pytest.mark.asyncio
 async def test_legacy_session_migrator_full_lifecycle():
     """Tests inspection, migration, verification, and rollback of legacy session files."""
@@ -379,12 +348,10 @@ async def test_legacy_session_migrator_full_lifecycle():
 
         migrator = LegacySessionMigrator(session)
 
-        # 1. Inspect
         info = migrator.inspect_legacy_sessions()
         assert "primary_telethon" in info
         assert "secondary_telethon" in info
 
-        # 2. Dry run
         dry_res = await migrator.migrate(
             owner_user_id=admin.id,
             primary_telegram_user_id=88881111,
@@ -394,7 +361,6 @@ async def test_legacy_session_migrator_full_lifecycle():
         assert dry_res.dry_run is True
         assert dry_res.success is True
 
-        # 3. Live Migration
         live_res = await migrator.migrate(
             owner_user_id=admin.id,
             primary_telegram_user_id=88881111,
@@ -405,17 +371,14 @@ async def test_legacy_session_migrator_full_lifecycle():
         assert live_res.success is True
         assert len(live_res.migrated_accounts) >= 1
 
-        # Verify account was saved in vault and can be decrypted
         primary_acc_id = uuid.UUID(live_res.migrated_accounts[0]["account_id"])
         vault_repo = SessionVaultRepository(session)
         decrypted = await vault_repo.load_session(admin.id, primary_acc_id)
         assert len(decrypted) > 50
 
-        # 4. Rollback
         acc_ids = [uuid.UUID(a["account_id"]) for a in live_res.migrated_accounts]
         rb_ok = await migrator.rollback(admin.id, acc_ids)
         assert rb_ok is True
 
-        # Confirm accounts removed
         with pytest.raises((PermissionError, FileNotFoundError)):
             await vault_repo.load_session(admin.id, primary_acc_id)

@@ -41,11 +41,9 @@ def test_app_settings_persistence_across_restart_simulations(tmp_path, monkeypat
     monkeypatch.setattr(cfg, "SESSION_FILE_PATH_2", test_sessions / "secondary_sess")
     monkeypatch.setenv("TG_LIBRARY_DIR", str(test_lib))
 
-    # 1. Multi-account Turbo toggle persists in DB and survives runtime reset
     cfg.set_multi_account_turbo(False)
     assert cfg.ENABLE_MULTI_ACCOUNT_TURBO is False
     assert get_setting("ENABLE_MULTI_ACCOUNT_TURBO") is False
-    # Simulate process restart with stale default global and wiped .env
     cfg.ENABLE_MULTI_ACCOUNT_TURBO = True
     test_env.write_text("", encoding="utf-8")
     cfg.hydrate_config_from_db()
@@ -54,13 +52,11 @@ def test_app_settings_persistence_across_restart_simulations(tmp_path, monkeypat
     cfg.set_multi_account_turbo(True)
     assert get_setting("ENABLE_MULTI_ACCOUNT_TURBO") is True
 
-    # 2. Relay channel ID persists in DB and hydrates across restart
     cfg.update_relay_channel_id_in_env(-10099887766)
     cfg.STREAMING_RELAY_CHANNEL_ID = 0
     cfg.hydrate_config_from_db()
     assert cfg.STREAMING_RELAY_CHANNEL_ID == -10099887766
 
-    # 3. Secondary StringSession persists to SQLite .session file (0600) while excluded from .env
     from telethon.crypto import AuthKey
     from telethon.sessions import SQLiteSession, StringSession
 
@@ -81,7 +77,6 @@ def test_app_settings_persistence_across_restart_simulations(tmp_path, monkeypat
     finally:
         reloaded.close()
 
-    # 4. StreamSaverService persists offline_saver toggle across restarts
     saver1 = StreamSaverService()
     saver1.set_enabled(True)
     saver2 = StreamSaverService()
@@ -89,13 +84,11 @@ def test_app_settings_persistence_across_restart_simulations(tmp_path, monkeypat
     saver2.set_enabled(False)
     assert StreamSaverService().is_enabled is False
 
-    # 5. SpeedLimiter persists MB/s limit across restarts when load_persisted=True
     limiter1 = SpeedLimiter(limit_mb_s=0.0, load_persisted=True)
     limiter1.set_limit(14.5)
     limiter2 = SpeedLimiter(limit_mb_s=0.0, load_persisted=True)
     assert limiter2.limit_mb_s == 14.5
 
-    # 6. Upload Night Mode persists across QueueManager restart
     qm1 = QueueManager()
     qm1.set_night_mode(True, "02:15", "05:45")
     qm2 = QueueManager()
@@ -103,7 +96,6 @@ def test_app_settings_persistence_across_restart_simulations(tmp_path, monkeypat
     assert qm2.get_night_mode()["start_time"] == "02:15"
     assert qm2.get_night_mode()["end_time"] == "05:45"
 
-    # 7. FolderWatcherDaemon config persists across restarts
     watch_dir = Path(tempfile.mkdtemp(prefix="tg_sync_watch_", dir="/tmp"))
     try:
         fw1 = FolderWatcherDaemon()
@@ -116,7 +108,6 @@ def test_app_settings_persistence_across_restart_simulations(tmp_path, monkeypat
     finally:
         shutil.rmtree(watch_dir, ignore_errors=True)
 
-    # 8. v3 UserTurboPool.mode persists across TurboPoolManager restart
     uid = uuid.uuid4()
     async def _check_turbo_pool():
         mgr1 = TurboPoolManager()
@@ -128,7 +119,6 @@ def test_app_settings_persistence_across_restart_simulations(tmp_path, monkeypat
 
     asyncio.run(_check_turbo_pool())
 
-    # 9. Batch settings persistence check
     set_setting("TARGET_CHANNELS", "-100111,-100222")
     all_db = get_all_settings()
     assert all_db["TARGET_CHANNELS"] == "-100111,-100222"
@@ -144,7 +134,6 @@ async def test_duration_extraction_and_catalog_hydration(tmp_path):
     mkv_path = tmp_path / "sample_movie.mkv"
     mp4_tail_path = tmp_path / "sample_tail.mp4"
 
-    # Synthesize a real 3s MKV (no faststart needed, MKV Info atom at front)
     subprocess.run(
         [
             "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=black:s=320x240:r=10",
@@ -154,7 +143,6 @@ async def test_duration_extraction_and_catalog_hydration(tmp_path):
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    # Synthesize a real 4s MP4 with default moov atom at end of file
     subprocess.run(
         [
             "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=blue:s=320x240:r=10",
@@ -165,22 +153,18 @@ async def test_duration_extraction_and_catalog_hydration(tmp_path):
         stderr=subprocess.DEVNULL,
     )
 
-    # Full file probe
     dur_full, w_full, h_full = await probe_video_metadata_async(file_path=mkv_path)
     assert dur_full == 3
     assert w_full == 320
     assert h_full == 240
 
-    # Header slice probe (MKV first 256 KB)
     mkv_bytes = mkv_path.read_bytes()
     dur_hdr, _, _ = await probe_video_metadata_async(header_bytes=mkv_bytes[:262144])
     assert dur_hdr == 3
 
-    # Non-faststart MP4 tail moov/mvhd fallback
     tail_dur = parse_mp4_mvhd_duration(mp4_tail_path.read_bytes()[-262144:])
     assert tail_dur == 4
 
-    # parse_video_message rejects image/jpeg documents and parses MKV documents with duration 0
     catalog = CinemaCatalog()
     img_msg = SimpleNamespace(
         id=101,
@@ -207,7 +191,6 @@ async def test_duration_extraction_and_catalog_hydration(tmp_path):
     assert parsed is not None
     assert parsed["duration"] == 0
 
-    # Hydrate missing duration from mocked Telegram chunk download
     class FakeClient:
         async def iter_download(self, doc, offset=0, limit=262144, request_size=262144):
             yield mkv_bytes[:limit]
@@ -239,6 +222,7 @@ async def test_duration_extraction_and_catalog_hydration(tmp_path):
     assert catalog._videos_cache["-1001_0"]["data"]["videos"][0]["duration"] == 3
 
 
+# logging in the same telegram account twice shouldnt burn a second turbo slot
 @pytest.mark.asyncio
 async def test_multi_account_duplicate_rejection_and_add_account_slots(tmp_path, monkeypatch):
     """Verify duplicate Telegram account logins are rejected and extra Turbo slots 3..5 persist cleanly."""
@@ -355,17 +339,14 @@ async def test_multi_account_duplicate_rejection_and_add_account_slots(tmp_path,
              patch.object(TelegramClientManager, "is_authorized", return_value=True), \
              patch.object(TelegramClientManager, "is_secondary_authorized", return_value=True):
 
-            # 1. Attempting to import Primary's account into Add-Account workflow raises DuplicateAccountError
             with pytest.raises(DuplicateAccountError, match="Primary Account"):
                 await TelegramClientManager.import_add_turbo_session_string(s_str_1)
 
-            # 2. HTTP endpoint rejects duplicate Secondary account with 409 Conflict
             client = TestClient(app)
             dup_resp = client.post("/api/auth/turbo/accounts/add/session-string", json={"session_string": s_str_2})
             assert dup_resp.status_code == 409
             assert "already logged in" in dup_resp.json()["detail"]
 
-            # 3. Importing genuine 3rd account succeeds and assigns Slot #3
             ok_resp = client.post("/api/auth/turbo/accounts/add/session-string", json={"session_string": s_str_3})
             assert ok_resp.status_code == 200
             body = ok_resp.json()
@@ -374,29 +355,24 @@ async def test_multi_account_duplicate_rejection_and_add_account_slots(tmp_path,
             assert body["user"]["id"] == 3003
             assert (test_sessions / "tg_suite_turbo_3.session").exists()
 
-            # 4. Status endpoint lists both Slot 2 and Slot 3
             st_resp = client.get("/api/auth/secondary/status")
             assert st_resp.status_code == 200
             st_data = st_resp.json()
             assert [a["slot"] for a in st_data["accounts"]] == [2, 3]
             assert st_data["total_logged_in"] == 3
 
-            # 5. Importing 3rd account AGAIN into slot 4 is rejected with 409 Conflict
             dup3_resp = client.post("/api/auth/turbo/accounts/add/session-string", json={"session_string": s_str_3})
             assert dup3_resp.status_code == 409
             assert "Turbo Account #3" in dup3_resp.json()["detail"]
 
-            # 6. SenderPool isolates DC keys cleanly across slots 1, 2, 3
             slot3_client = TelegramClientManager._extra_clients[3]
             assert sender_pool._get_key(p_client, 5) == 5
             assert sender_pool._get_key(sec_client, 5) == "sec_5"
             assert sender_pool._get_key(slot3_client, 5) == "sec3_5"
 
-            # 7. Active streaming clients include all 3 distinct accounts
             active_streamers = await TelegramClientManager.get_active_streaming_clients()
             assert len(active_streamers) == 3
 
-            # 8. Removing slot #3 deletes its session file and updates status
             del_resp = client.post("/api/auth/turbo/accounts/3/logout")
             assert del_resp.status_code == 200
             assert not (test_sessions / "tg_suite_turbo_3.session").exists()
@@ -420,6 +396,7 @@ async def test_multi_account_duplicate_rejection_and_add_account_slots(tmp_path,
         TelegramClientManager._cached_extra_me.update(orig_extra_me)
 
 
+# enforce the 3-account cap and make sure removing accounts cleans up env leftovers
 @pytest.mark.asyncio
 async def test_3_account_cap_first_is_primary_and_env_purge(tmp_path, monkeypatch):
     """
@@ -543,14 +520,12 @@ async def test_3_account_cap_first_is_primary_and_env_purge(tmp_path, monkeypatc
         with patch.object(tg_mod, "TelegramClient", FakeClient):
             client = TestClient(app)
 
-            # 1st login promotes automatically to Primary (Slot 1)
             r1 = client.post("/api/auth/turbo/accounts/add/session-string", json={"session_string": s1})
             assert r1.status_code == 200
             assert r1.json()["slot"] == 1
             assert r1.json()["user"]["id"] == 5001
             assert (test_sessions / "primary_sess.session").exists()
 
-            # 2nd & 3rd logins go to Slots 2 and 3
             r2 = client.post("/api/auth/turbo/accounts/add/session-string", json={"session_string": s2})
             assert r2.status_code == 200
             assert r2.json()["slot"] == 2
@@ -564,16 +539,13 @@ async def test_3_account_cap_first_is_primary_and_env_purge(tmp_path, monkeypatc
             assert st["total_logged_in"] == 3
             assert st["max_extra_accounts"] == 2
 
-            # Duplicate rejected with 409 Conflict even at capacity
             r_dup = client.post("/api/auth/turbo/accounts/add/session-string", json={"session_string": s2})
             assert r_dup.status_code == 409
 
-            # 4th distinct account rejected by 3-account hard limit
             r4 = client.post("/api/auth/turbo/accounts/add/session-string", json={"session_string": s4})
             assert r4.status_code == 400
             assert "Maximum limit of 3" in r4.json()["detail"]
 
-            # Primary logout removes session + WAL/journal sidecars cleanly
             (test_sessions / "primary_sess.session-wal").write_bytes(b"wal")
             (test_sessions / "primary_sess.session-journal").write_bytes(b"jrnl")
             out = client.post("/api/auth/logout")
@@ -721,13 +693,11 @@ async def test_qr_2fa_prefetch_srp_and_expired_session_recovery(tmp_path, monkey
         assert res["status"] == "authorized"
         assert res["authenticated"] is True
         assert (test_sessions / "primary_qr.session").exists()
-        # Verified SRP path skips premature get_me() before CheckPasswordRequest & retries SrpIdInvalidError once
         check_idx = calls.index("CheckPasswordRequest")
         assert "get_me" not in calls[:check_idx]
         assert calls.count("CheckPasswordRequest") == 2
         assert "_on_login" in calls
 
-        # Expired / AuthKeyUnregisteredError returns 410 cleanly without trapping UI
         revoked_mock = FakeSrpClient()
         revoked_mock.raise_revoked = True
         TelegramClientManager._client = revoked_mock

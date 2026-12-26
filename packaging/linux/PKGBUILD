@@ -1,10 +1,10 @@
-# Maintainer: Velt Contributors
+# Maintainer: TPot.G Contributors
 pkgname=tpot.g
 pkgver=1.1.0
 pkgrel=1
 pkgdesc="Local-first Telegram media streaming, turbo uploader, and cinema suite powered by Rust"
 arch=('x86_64' 'aarch64')
-url="https://github.com/Myselfnandha/Velt"
+url="https://github.com/Myselfnandha/TPot.G"
 license=('MIT')
 depends=('python' 'ffmpeg' 'file')
 optdepends=('vlc: native desktop media playback with resume sync')
@@ -58,7 +58,7 @@ EOF
   install -dm755 "${pkgdir}/usr/share/applications"
   cat > "${pkgdir}/usr/share/applications/tpot.g.desktop" <<'EOF'
 [Desktop Entry]
-Name=Velt
+Name=TPot.G
 Comment=Local-first Telegram Media Streaming & Turbo Suite
 Exec=/usr/bin/tpot.g
 Icon=tpot.g

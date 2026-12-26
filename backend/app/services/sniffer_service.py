@@ -67,6 +67,7 @@ def send_desktop_notification(
 
 async def safe_reply(event, text: str, buttons=None):
     """Safely replies to event; if posting is forbidden in this channel, redirects message to Saved Messages (me)."""
+    # channels block regular user replies; fall back to saved messages so alerts aren't lost
     try:
         return await event.reply(text, buttons=buttons)
     except (errors.ChatAdminRequiredError, errors.UserBannedInChannelError, errors.ChatWriteForbiddenError):
@@ -104,31 +105,23 @@ def auto_rename(raw: str) -> str:
         return ""
     name, ext = os.path.splitext(raw)
 
-    # 1. Strip URLs & site domains
     name = re.sub(r'https?://\S+', ' ', name, flags=re.IGNORECASE)
     name = re.sub(r'\b(?:t|telegram)\.me/[\w\+\-_/]+', ' ', name, flags=re.IGNORECASE)
     name = re.sub(r'\b(?:www\.[a-z0-9\.\-_]+|[a-z0-9\.\-_]+\.(?:com|org|net|in|yt|vip|me|to|is|cx|ms|li|co|cc|ws|site|xyz|online|live|tv))\b', ' ', name, flags=re.IGNORECASE)
 
-    # 2. Convert underscores and dots to spaces
     name = re.sub(r'[\._]+', ' ', name)
 
-    # 3. Strip @ handles (e.g. @channel or @user)
     name = re.sub(r'@\S+', ' ', name)
 
-    # 4. Strip bracketed prefixes
     name = re.sub(r'^[\[\{][^\]\}]+[\]\}]\s*', ' ', name)
 
-    # 5. Remove known site/channel watermark keywords
     name = re.sub(r'\b(?:' + '|'.join(_WATERMARK_WORDS) + r')\b', ' ', name, flags=re.IGNORECASE)
 
-    # 6. Remove media codecs, qualities, audio types
     name = _NOISE_RE.sub(' ', name)
 
-    # 7. Normalize punctuation and brackets
     name = re.sub(r'[\/\\:*?\"<>|\[\]\(\)\{\}\-]', ' ', name)
     name = re.sub(r'\s+', ' ', name).strip()
 
-    # 8. Re-format Year (e.g. 1999, 2024) cleanly into (YYYY)
     year_match = re.search(r'\b(19\d\d|20\d\d)\b', name)
     if year_match:
         year = year_match.group(1)
@@ -163,10 +156,8 @@ class SnifferService:
         self.socket_emitter = None
         self._resolved_peer_ids: Set[int] = set()
         self._my_id: Optional[int] = None
-        # Pre-compiled regex cache for keyword boundary matching (ReDoS-safe)
         self._keyword_regex_cache: Dict[str, "re.Pattern"] = {}
 
-        # tg-aligned persistent deduplication & dynamic pacing
         self._init_db()
         self._dispatch_queue: asyncio.Queue = asyncio.Queue()
         self._dispatch_worker_task: Optional[asyncio.Task] = None
@@ -174,7 +165,6 @@ class SnifferService:
         self.pacing_delay: float = DISPATCH_PACING_SECS
         self.startup_time: float = time.time() - 10.0
 
-        # Load channels from DB fallback or TARGET_CHANNELS
         raw_channels = list(TARGET_CHANNELS)
         if not raw_channels:
             try:
@@ -478,7 +468,6 @@ class SnifferService:
 
         for ch in list(self.active_channels):
             try:
-                # Handle Saved Messages aliases
                 if str(ch).lower() in ("me", "saved", "self", "saved messages", "@me"):
                     if self._my_id:
                         self._resolved_peer_ids.add(self._my_id)
@@ -561,13 +550,11 @@ class SnifferService:
             try:
                 now = time.time()
                 time_since_last = now - self._last_dispatch_time
-                # Dynamic pacing: If multiple items in queue or recent dispatch within pacing delay, pace!
                 if self._dispatch_queue.qsize() > 0 or time_since_last < self.pacing_delay:
                     wait_needed = max(0.0, self.pacing_delay - time_since_last)
                     if wait_needed > 0:
                         await asyncio.sleep(wait_needed)
 
-                # Honor FloodWait if active
                 await rate_governor.wait_if_cooling_down()
 
                 link = item["link"]
@@ -578,7 +565,6 @@ class SnifferService:
                 event = item.get("event")
                 res_label = item.get("res_label", "")
 
-                # Record in persistent store
                 await self.arecord_dispatch(chat_id, message_id, fname, size_bytes, link)
                 self._last_dispatch_time = time.time()
 
@@ -611,7 +597,6 @@ class SnifferService:
 
                 if event:
                     status_desc = f"🚀 Dispatched to {label}" if pushed else "⚡ Direct HTTP Link Ready"
-                    # Security: Never broadcast plaintext ?grant=<TOKEN> links into third-party Telegram chats
                     chat_is_self = bool(getattr(event, "is_private", False) and getattr(getattr(event, "message", None), "out", False))
                     safe_link = link if chat_is_self else link.split("?", 1)[0]
                     reply_text = (
@@ -624,7 +609,6 @@ class SnifferService:
                     if chat_is_self:
                         await safe_reply(event, reply_text)
                     else:
-                        # Deliver the authenticated grant link strictly to Saved Messages ('me')
                         client = getattr(event, "_client", None)
                         if client:
                             try:
@@ -696,8 +680,6 @@ class SnifferService:
         for kw in KEYWORD_BLOCK:
             if not kw:
                 continue
-            # Use pre-compiled atomic regex to prevent ReDoS (catastrophic backtracking)
-            # Atomic groups (?>...) prevent backtracking on long inputs
             pattern = self._get_keyword_regex(kw)
             if pattern.search(fname_lower):
                 return True
@@ -719,8 +701,6 @@ class SnifferService:
     def _get_keyword_regex(self, kw: str) -> "re.Pattern":
         """Returns pre-compiled atomic regex for keyword boundary matching (ReDoS-safe)."""
         if kw not in self._keyword_regex_cache:
-            # Atomic group (?>...) prevents catastrophic backtracking
-            # Pre-compiled once per keyword, reused across all filename checks
             pattern = rf'(?>^|[\s\._\-\(\)\[\]]){re.escape(kw)}(?=$|[\s\._\-\(\)\[\]])'
             self._keyword_regex_cache[kw] = re.compile(pattern)
         return self._keyword_regex_cache[kw]
@@ -777,7 +757,6 @@ class SnifferService:
             return f"album_{media_group_id}"
         base = fname.lower()
         
-        # Preserve Season / Episode / Part numbers so series episodes are not merged into one group
         ep_match = re.search(r'\b(s\d{1,2}\s*e\d{1,3}|ep?\s*\d{1,3}|episode\s*\d{1,3}|part\s*\d{1,3})\b', base, re.IGNORECASE)
         ep_tag = f"_{ep_match.group(1).replace(' ', '')}" if ep_match else ""
 
@@ -860,7 +839,6 @@ class SnifferService:
         if not self._is_keyword_allowed(fname_lower):
             return
 
-        # Quality grouping
         group_key = self._group_key(fname, getattr(message, "grouped_id", None))
         buf_key = (chat_id, group_key)
 
@@ -879,7 +857,6 @@ class SnifferService:
         if buf_key in self._quality_timers:
             self._quality_timers[buf_key].cancel()
 
-        # For private chats / Saved Messages / non-album single forwards: wait only 1.0s instead of 30s
         is_direct = (
             getattr(event, "is_private", False)
             or (self._my_id and chat_id == self._my_id)
@@ -901,25 +878,21 @@ class SnifferService:
 
         self._client = client
 
-        # Pre-resolve active channels to numeric peer IDs
         from app.task_utils import spawn_background_task
         spawn_background_task(self._resolve_watched_peers(), name="sniffer_resolve_peers", task_logger=logger)
 
         @client.on(events.NewMessage)
         async def sniffer_listener(event):
             try:
-                # 1. Startup backlog cutoff: allow up to 10 minutes prior to account for update delays
                 if hasattr(event.message, "date") and event.message.date:
                     msg_ts = event.message.date.timestamp()
                     if msg_ts < (self.startup_time - 600.0):
                         return
 
-                # If active channels configured, filter by chat
                 if self.active_channels:
                     chat_id = event.chat_id
                     sender_id = getattr(event, "sender_id", None)
 
-                    # Check for forwarded origin (if forwarded from a watched channel or bot)
                     fwd_id = None
                     if hasattr(event.message, "fwd_from") and event.message.fwd_from:
                         fwd = event.message.fwd_from
@@ -929,7 +902,6 @@ class SnifferService:
                             from telethon.tl.types import PeerChannel
                             fwd_id = utils.get_peer_id(PeerChannel(fwd.channel_id))
 
-                    # Check if chat entity is available in memory or fetch it
                     chat = event.chat
                     if chat is None:
                         try:
@@ -941,13 +913,11 @@ class SnifferService:
 
                     matched = False
 
-                    # Check Saved Messages
                     is_saved_msg = bool(self._my_id and (chat_id == self._my_id or (getattr(event, "is_private", False) and sender_id == self._my_id)))
                     has_saved_watched = any(str(ac).lower() in ("me", "saved", "self", "saved messages", "@me") for ac in self.active_channels) or (self._my_id and self._my_id in self.active_channels)
                     if is_saved_msg and has_saved_watched:
                         matched = True
 
-                    # 1. Match against resolved peer IDs or raw IDs
                     check_ids = [chat_id]
                     if sender_id is not None:
                         check_ids.append(sender_id)
@@ -969,7 +939,6 @@ class SnifferService:
                             if matched:
                                 break
 
-                    # 2. Match against usernames
                     if not matched and username:
                         clean_un = username.lower().lstrip("@")
                         for ac in self.active_channels:
@@ -977,7 +946,6 @@ class SnifferService:
                                 matched = True
                                 break
 
-                    # 3. Match against cached resolved IDs
                     if not matched:
                         for cid in check_ids:
                             if cid in self._resolved_peer_ids:

@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 def install_startup():
+    # use a vbs wrapper so windows doesn't flash a console window on login
     if sys.platform != "win32":
         print("Windows startup installer is only for Windows systems.")
         return
@@ -21,7 +22,7 @@ def install_startup():
 WshShell.Run "python \"{run_py}\" start --tray", 0, False
 '''
     vbs_path.write_text(vbs_content, encoding="utf-8")
-    print(f"✅ Velt autostart VBS installed to: {vbs_path}")
+    print(f"✅ TPot.G autostart VBS installed to: {vbs_path}")
 
 if __name__ == "__main__":
     install_startup()

@@ -2,6 +2,7 @@ import asyncio
 import pytest
 from app.routes import proxy_streaming
 
+# vlc fires header probes while playback is running; canceling a seek cant nuke the active probe
 @pytest.mark.asyncio
 async def test_vlc_probe_coexistence_and_seek_cancellation():
     """
@@ -19,17 +20,15 @@ async def test_vlc_probe_coexistence_and_seek_cancellation():
     - Correct streaming task identity is cancelled (not the exited route handler).
     - Exiting old task does not pop newer task registrations.
     """
-    file_size = 100_000_000  # 100MB
+    file_size = 100_000_000
     norm_chat_id = "test_chat"
     message_id = 12345
     client_tag = "vlc"
     norm_client_host = "127.0.0.1"
 
-    # Clean test registry state
     proxy_streaming._ACTIVE_STREAM_ITERS.clear()
     proxy_streaming._ACTIVE_STREAM_TASKS.clear()
 
-    # Step 1: Request 1 arrives: bytes=0- (Playback stream)
     req1_id = "req_play_0"
     req1_stop = asyncio.Event()
     req1_handle = proxy_streaming.StreamIteratorHandle(
@@ -43,7 +42,6 @@ async def test_vlc_probe_coexistence_and_seek_cancellation():
     req1_key = (norm_chat_id, message_id, client_tag, norm_client_host, req1_id)
     proxy_streaming._ACTIVE_STREAM_ITERS[req1_key] = req1_handle
     
-    # Simulate req1 streaming task running
     async def dummy_stream_worker_1():
         try:
             while not req1_stop.is_set():
@@ -55,7 +53,6 @@ async def test_vlc_probe_coexistence_and_seek_cancellation():
     req1_handle.task = req1_task
     proxy_streaming._ACTIVE_STREAM_TASKS[req1_key] = (req1_task, 0)
 
-    # Step 2: Request 2 arrives: Tail metadata probe (bytes=99980000-)
     tail_start = file_size - 20_000
     tail_len = 20_000
     is_tail_probe = (file_size > 0 and tail_start >= max(0, file_size - 4 * 1024 * 1024))
@@ -74,11 +71,9 @@ async def test_vlc_probe_coexistence_and_seek_cancellation():
     req2_key = (norm_chat_id, message_id, client_tag, norm_client_host, req2_id)
     proxy_streaming._ACTIVE_STREAM_ITERS[req2_key] = req2_handle
 
-    # VERIFY: Req 1 must NOT be cancelled by tail probe!
     assert not req1_stop.is_set(), "Req 1 must not be stopped by tail probe"
     assert not req1_task.done(), "Req 1 task must still be running"
 
-    # Step 3: Request 3 arrives: Head element probe (bytes=107-)
     head_start = 107
     head_len = file_size - 107
     is_head_element_probe = (head_start > 0 and head_start < 1024 * 1024)
@@ -97,11 +92,9 @@ async def test_vlc_probe_coexistence_and_seek_cancellation():
     req3_key = (norm_chat_id, message_id, client_tag, norm_client_host, req3_id)
     proxy_streaming._ACTIVE_STREAM_ITERS[req3_key] = req3_handle
 
-    # VERIFY: Req 1 and Req 2 must NOT be cancelled by bytes=107- probe!
     assert not req1_stop.is_set(), "Req 1 must not be stopped by bytes=107- probe"
     assert not req2_stop.is_set(), "Req 2 must not be stopped by bytes=107- probe"
 
-    # Step 4: Request 4 arrives: Head element probe (bytes=132-)
     head_start_4 = 132
     head_len_4 = file_size - 132
     assert (head_start_4 > 0 and head_start_4 < 1024 * 1024) is True
@@ -119,12 +112,10 @@ async def test_vlc_probe_coexistence_and_seek_cancellation():
     req4_key = (norm_chat_id, message_id, client_tag, norm_client_host, req4_id)
     proxy_streaming._ACTIVE_STREAM_ITERS[req4_key] = req4_handle
 
-    # VERIFY: All prior requests are still running concurrently!
     assert not req1_stop.is_set()
     assert not req2_stop.is_set()
     assert not req3_stop.is_set()
 
-    # Step 5: Genuine playback seek arrives: bytes=50000000- (50MB)
     seek_start = 50_000_000
     seek_len = file_size - seek_start
     is_tail = (file_size > 0 and seek_start >= max(0, file_size - 4 * 1024 * 1024))
@@ -146,7 +137,6 @@ async def test_vlc_probe_coexistence_and_seek_cancellation():
     )
     req5_key = (norm_chat_id, message_id, client_tag, norm_client_host, req5_id)
 
-    # Execute Phase 1 cancellation logic as implemented in proxy_streaming.py:
     for sk, old_h in list(proxy_streaming._ACTIVE_STREAM_ITERS.items()):
         if (
             len(sk) >= 5
@@ -165,14 +155,11 @@ async def test_vlc_probe_coexistence_and_seek_cancellation():
 
     proxy_streaming._ACTIVE_STREAM_ITERS[req5_key] = req5_handle
 
-    # VERIFY CANCELLATION:
-    # 1. Req 1 (the superseded playback stream at offset 0) MUST BE CANCELLED!
     assert req1_stop.is_set(), "Superseded playback stream at offset 0 must have stop_event set"
     await asyncio.sleep(0.02)
     assert req1_task.done(), "Superseded playback stream task must be cancelled/done"
     assert req1_key not in proxy_streaming._ACTIVE_STREAM_ITERS, "Req 1 must be removed from active iters"
 
-    # 2. Metadata probes (Req 2, Req 3, Req 4) MUST NOT BE CANCELLED!
     assert not req2_stop.is_set(), "Tail metadata probe must NOT be cancelled by seek"
     assert not req3_stop.is_set(), "Head element probe 107 must NOT be cancelled by seek"
     assert not req4_stop.is_set(), "Head element probe 132 must NOT be cancelled by seek"
@@ -180,11 +167,9 @@ async def test_vlc_probe_coexistence_and_seek_cancellation():
     assert req3_key in proxy_streaming._ACTIVE_STREAM_ITERS
     assert req4_key in proxy_streaming._ACTIVE_STREAM_ITERS
 
-    # 3. New seek stream (Req 5) is registered and active
     assert req5_key in proxy_streaming._ACTIVE_STREAM_ITERS
     assert not req5_stop.is_set()
 
-    # Clean up test tasks
     req2_stop.set()
     req3_stop.set()
     req4_stop.set()

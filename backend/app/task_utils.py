@@ -17,6 +17,7 @@ def spawn_background_task(
     try:
         asyncio.get_running_loop()
     except RuntimeError:
+        # close the unawaited coroutine so python doesn't warn on gc
         if hasattr(coro, "close"):
             coro.close()
         return None

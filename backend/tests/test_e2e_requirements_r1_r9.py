@@ -255,9 +255,13 @@ async def test_r5_byte_stream_playback_progress_inference():
 
 def test_r6_catalog_grid_checkbox_z_index_elevation():
     cinema_file = FRONTEND_DIR / "src" / "views" / "CinemaView.tsx"
-    content = cinema_file.read_text(encoding="utf-8")
-    assert "z-40" in content
-    assert "toggleSelectVideo" in content
+    card_file = FRONTEND_DIR / "src" / "components" / "media" / "CinemaMediaCard.tsx"
+    assert card_file.exists()
+    cinema_content = cinema_file.read_text(encoding="utf-8")
+    card_content = card_file.read_text(encoding="utf-8")
+    assert "z-40" in card_content
+    assert "<CinemaMediaCard" in cinema_content
+    assert "toggleSelectVideo" in cinema_content
 
 def test_r6_catalog_grid_overlay_pointer_events_none():
     cinema_file = FRONTEND_DIR / "src" / "views" / "CinemaView.tsx"

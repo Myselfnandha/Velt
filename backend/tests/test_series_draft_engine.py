@@ -15,9 +15,6 @@ from app.services.subtitle_service import SubtitleService
 from app.services.vlc_playback import playback_grants
 
 
-# ---------------------------------------------------------------------------
-# Test Suite: Series Title & Season/Episode Extraction
-# ---------------------------------------------------------------------------
 
 def test_extract_series_standard_s_e():
     """Arrange: raw filename with S01E05 notation. Act: parse. Assert: valid series, season, episode."""
@@ -59,9 +56,6 @@ def test_extract_movie_not_flagged_as_series():
     assert res["episode"] is None
 
 
-# ---------------------------------------------------------------------------
-# Test Suite: Batch Playlist Generation & Loopback Guards
-# ---------------------------------------------------------------------------
 
 @pytest.fixture
 def client():
@@ -155,7 +149,6 @@ def test_series_filename_categorization_strips_channel_prefixes_and_avoids_movie
     assert moon["is_series"] is True
     assert moon["title"] == "Moon Knight"
 
-    # Movies with Part 1, split part001, or truncated x2 must stay movies (not series)
     assert svc.parse_media_title("Team HDT Viduthalai Part 1 (2024) 1.mkv")["is_series"] is False
     assert svc.parse_media_title("ViP LinkzZ Hitler (2024) 1 x2.mkv")["is_series"] is False
     assert svc.parse_media_title("RG Movies Links Challengers (2024) 10 part002.mkv")["is_series"] is False

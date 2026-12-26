@@ -24,17 +24,13 @@ MAX_UPLOAD_SIZE_BYTES = int(os.getenv("MAX_UPLOAD_SIZE_BYTES", str(4 * 1024 * 10
 _CHUNK_LOCKS: dict[str, asyncio.Lock] = {}
 
 
-# Async lock to protect cleanup of _CHUNK_LOCKS dictionary
 _CHUNK_LOCKS_CLEANUP_LOCK = asyncio.Lock()
 
 def _get_chunk_lock(scope_key: str) -> asyncio.Lock:
     lock = _CHUNK_LOCKS.get(scope_key)
     if lock is None:
-        # Use async lock to protect the cleanup logic from race conditions
-        # Check twice (double-check pattern) after acquiring lock
         async def _create_lock():
             async with _CHUNK_LOCKS_CLEANUP_LOCK:
-                # Double-check after acquiring lock
                 lock = _CHUNK_LOCKS.get(scope_key)
                 if lock is not None:
                     return lock
@@ -47,8 +43,7 @@ def _get_chunk_lock(scope_key: str) -> asyncio.Lock:
                 _CHUNK_LOCKS[scope_key] = new_lock
                 return new_lock
 
-        # Create the lock synchronously for the return value
-        # The actual cleanup will happen when the lock is first acquired
+        # prune idle locks so long-running servers don't leak entries per upload id
         if len(_CHUNK_LOCKS) > 4096:
             idle_keys = [k for k, lk in _CHUNK_LOCKS.items() if not lk.locked()]
             for k in idle_keys[:1024]:
@@ -116,7 +111,6 @@ class ChunkCompleteRequest(BaseModel):
     scheduled_at: Optional[float] = None
     silent: Optional[bool] = False
     auto_split: Optional[bool] = True
-
 
 
 @router.get("/upload/chunk/status", dependencies=[Depends(verify_auth)])
@@ -207,7 +201,7 @@ async def handle_upload_chunk(
 
     try:
         async with lock:
-            # Ensure target exists without truncating concurrent chunks before aiofiles open
+            # write chunks into a real file + sidecar json; fallocate would fake received size
             def _ensure_staging_file():
                 temp_file_path.parent.mkdir(parents=True, exist_ok=True)
                 fd = os.open(str(temp_file_path), os.O_CREAT | os.O_RDWR, 0o644)
@@ -323,7 +317,7 @@ async def handle_upload(
     chat_name: Optional[str] = Form(""),
     caption: Optional[str] = Form(""),
     filename: Optional[str] = Form(None),
-    send_as: Optional[str] = Form("auto"),  # auto, document, media
+    send_as: Optional[str] = Form("auto"),
     upload_id: Optional[str] = Form(None),
     silent: Optional[bool] = Form(False),
     auto_split: Optional[bool] = Form(True),
@@ -346,7 +340,6 @@ async def handle_upload(
             detail="Telegram MTProto is not authorized. Please complete authentication in backend/scripts/setup_auth.py first."
         )
 
-    # Parse chat_id (e.g. numeric ID, "me", or channel username)
     clean_chat_id: Union[int, str] = chat_id.strip()
     if clean_chat_id != "me":
         try:
@@ -378,7 +371,6 @@ async def handle_upload(
 
         await asyncio.to_thread(_prepare_dir_and_fallocate)
 
-        # Stream file chunks to disk to prevent RAM blowup (anti-bug for 2GB+ files)
         logger.info(f"Receiving file '{clean_original_filename}' (task {task_id}) to {temp_file_path}")
         written_bytes = 0
         async with aiofiles.open(temp_file_path, "wb") as out_file:
@@ -399,7 +391,6 @@ async def handle_upload(
             raise HTTPException(status_code=400, detail="Uploaded file is empty (0 bytes).")
 
         uid = str(principal.user_id) if principal is not None else None
-        # Create UploadItem
         upload_item = UploadItem(
             task_id=task_id,
             file_path=temp_file_path,
@@ -416,7 +407,6 @@ async def handle_upload(
             queue_index=queue_manager._next_queue_index,
         )
 
-        # Enqueue task
         await queue_manager.add_task(upload_item)
 
         return {
@@ -490,7 +480,7 @@ async def get_concurrency():
     return {"max_concurrent": queue_manager.max_concurrent}
 
 
-@router.post("/settings/concurrency", dependencies=[Depends(verify_auth)])
+@router.post("/settings/concurrency", dependencies=[Depends(verify_admin_auth)])
 async def set_concurrency(payload: ConcurrencyPayload):
     updated = queue_manager.set_max_concurrent(payload.max_concurrent)
     return {"status": "ok", "max_concurrent": updated}
@@ -642,8 +632,6 @@ async def batch_clear_completed(request: Request):
     await broadcast_queue_snapshot(user_id=uid)
     return {"status": "success", "count": count, "action": "cleared_completed"}
 
-
-# Folder watcher and FloodWait rate governor
 
 from app.services.folder_watcher import folder_watcher
 from app.services.rate_governor import rate_governor

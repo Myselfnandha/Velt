@@ -85,7 +85,7 @@ fn parse_single_range_spec(spec: &str, file_size: u64) -> Option<(u64, u64)> {
     let right = spec[dash + 1..].trim();
 
     if left.is_empty() {
-        // Suffix byte-range: -N
+        // suffix range (-N) asks for the last N bytes
         if right.is_empty() || !right.bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }

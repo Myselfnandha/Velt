@@ -1,5 +1,5 @@
 [Unit]
-Description=Velt Linux System Tray Companion
+Description=TPot.G Linux System Tray Companion
 After=graphical-session.target tg-power-suite.service
 PartOf=graphical-session.target
 

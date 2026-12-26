@@ -2,15 +2,16 @@ use bytes::Bytes;
 use grammers_client::Client;
 use grammers_session::Session;
 use grammers_tl_types as tl;
-use std::collections::{HashMap, VecDeque};
-use std::hash::Hash;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
+use tg_core_common::BoundedLruMap;
 use tokio::sync::{watch, Mutex, RwLock, Semaphore};
 
 use crate::cache::{DiskLruCache, PageKey, RamRingCache, CHUNK_PAGE_SIZE};
-use crate::safety::{extract_flood_wait_secs, AntiBanPacer};
+use crate::safety::{extract_flood_wait_secs, AntiBanPacer, EXPRESS_MAX_COOLDOWN_SLEEP};
 use crate::session::{MultiAccountPool, MAX_SLOTS};
+use crate::telemetry::TelemetryStore;
 
 #[derive(Clone, Debug)]
 pub struct MediaStreamMeta {
@@ -32,72 +33,13 @@ type AccountSemaphoreMap = HashMap<usize, Arc<Semaphore>>;
 type RefreshLockMap = BoundedLruMap<(i64, i32), Arc<Mutex<()>>>;
 type PageFetchWatch = watch::Receiver<Option<Result<Bytes, String>>>;
 
+struct InFlightEntry {
+    gen: u64,
+    rx: PageFetchWatch,
+}
+
 const MAX_MEDIA_META_ENTRIES: usize = 1024;
 const MAX_REFRESH_LOCK_ENTRIES: usize = 256;
-
-struct BoundedLruMap<K, V> {
-    map: HashMap<K, V>,
-    order: VecDeque<K>,
-    max_entries: usize,
-}
-
-impl<K: Eq + Hash + Clone, V> BoundedLruMap<K, V> {
-    fn new(max_entries: usize) -> Self {
-        Self {
-            map: HashMap::new(),
-            order: VecDeque::new(),
-            max_entries: max_entries.max(1),
-        }
-    }
-
-    fn touch(&mut self, key: &K) {
-        if let Some(pos) = self.order.iter().position(|k| k == key) {
-            self.order.remove(pos);
-            self.order.push_back(key.clone());
-        }
-    }
-
-    fn get_cloned(&mut self, key: &K) -> Option<V>
-    where
-        V: Clone,
-    {
-        if !self.map.contains_key(key) {
-            return None;
-        }
-        self.touch(key);
-        self.map.get(key).cloned()
-    }
-
-    fn insert(&mut self, key: K, val: V) {
-        if self.map.contains_key(&key) {
-            self.map.insert(key.clone(), val);
-            self.touch(&key);
-            return;
-        }
-        while self.map.len() >= self.max_entries {
-            let Some(oldest) = self.order.pop_front() else {
-                break;
-            };
-            self.map.remove(&oldest);
-        }
-        self.order.push_back(key.clone());
-        self.map.insert(key, val);
-    }
-
-    fn evict_one_matching<F>(&mut self, mut can_evict: F)
-    where
-        F: FnMut(&V) -> bool,
-    {
-        let idx = self
-            .order
-            .iter()
-            .position(|k| self.map.get(k).is_some_and(&mut can_evict))
-            .unwrap_or(0);
-        if let Some(evict_key) = self.order.remove(idx) {
-            self.map.remove(&evict_key);
-        }
-    }
-}
 
 #[derive(Clone, Debug)]
 enum DcAuthState {
@@ -116,19 +58,52 @@ pub struct StreamEngine {
     pub ram_cache: Arc<RamRingCache>,
     pub disk_cache: Arc<DiskLruCache>,
     pub pacer: Arc<AntiBanPacer>,
+    pub telemetry: Arc<TelemetryStore>,
     dc_auth_states: Arc<RwLock<HashMap<DcAuthKey, DcAuthState>>>,
+    dc_disconnect_cooldowns: Mutex<HashMap<(usize, i32, bool), std::time::Instant>>,
     media_meta: Mutex<BoundedLruMap<(i64, i32), MediaStreamMeta>>,
     refresh_locks: Mutex<RefreshLockMap>,
-    in_flight: Arc<Mutex<HashMap<PageKey, PageFetchWatch>>>,
+    in_flight: Arc<Mutex<HashMap<PageKey, InFlightEntry>>>,
+    in_flight_gen: AtomicU64,
     bulk_semaphore: Arc<Semaphore>,
     per_account_limit: usize,
     account_semaphores: RwLock<AccountSemaphoreMap>,
     express_semaphores: RwLock<AccountSemaphoreMap>,
     prefetch_semaphore: Arc<Semaphore>,
+    prefetch_gen_tx: watch::Sender<u64>,
+    prefetch_target: std::sync::Mutex<Option<(i64, i32, i64)>>,
     slot_rr: AtomicUsize,
 }
 
 const MAX_FETCH_ATTEMPTS: usize = 3;
+const DC_DISCONNECT_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(5);
+const MTPROTO_RPC_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+
+async fn wait_for_prefetch_gen_change(rx: &mut watch::Receiver<u64>, expected_gen: u64) {
+    while *rx.borrow_and_update() == expected_gen {
+        if rx.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
+fn is_runner_dropped_error(err_str: &str) -> bool {
+    tg_core_common::is_runner_dropped_error(err_str)
+}
+
+fn should_disconnect_dc_now(
+    cooldowns: &mut HashMap<(usize, i32, bool), std::time::Instant>,
+    key: (usize, i32, bool),
+    now: std::time::Instant,
+) -> bool {
+    if let Some(last) = cooldowns.get(&key) {
+        if now.duration_since(*last) < DC_DISCONNECT_COOLDOWN {
+            return false;
+        }
+    }
+    cooldowns.insert(key, now);
+    true
+}
 
 fn is_permanent_file_rpc_error(err_str: &str) -> bool {
     err_str.contains("CHANNEL_PRIVATE")
@@ -143,9 +118,16 @@ fn retry_backoff_duration(retry_round: usize) -> std::time::Duration {
     std::time::Duration::from_millis(250u64.saturating_mul(1u64 << retry_round.min(3)))
 }
 
+fn remove_in_flight_if_gen(map: &mut HashMap<PageKey, InFlightEntry>, key: &PageKey, gen: u64) {
+    if map.get(key).is_some_and(|entry| entry.gen == gen) {
+        map.remove(key);
+    }
+}
+
 struct InFlightGuard {
-    in_flight: Arc<Mutex<HashMap<PageKey, PageFetchWatch>>>,
+    in_flight: Arc<Mutex<HashMap<PageKey, InFlightEntry>>>,
     key: PageKey,
+    gen: u64,
     tx: Option<watch::Sender<Option<Result<Bytes, String>>>>,
 }
 
@@ -155,13 +137,15 @@ impl Drop for InFlightGuard {
             let _ = tx.send(Some(Err("in-flight page fetch cancelled".to_string())));
         }
         if let Ok(mut map) = self.in_flight.try_lock() {
-            map.remove(&self.key);
+            remove_in_flight_if_gen(&mut map, &self.key, self.gen);
         } else {
             let in_flight = Arc::clone(&self.in_flight);
             let key = self.key;
+            let gen = self.gen;
             if let Ok(handle) = tokio::runtime::Handle::try_current() {
                 handle.spawn(async move {
-                    in_flight.lock().await.remove(&key);
+                    let mut map = in_flight.lock().await;
+                    remove_in_flight_if_gen(&mut map, &key, gen);
                 });
             }
         }
@@ -174,7 +158,21 @@ impl StreamEngine {
         disk_cache: Arc<DiskLruCache>,
         pacer: Arc<AntiBanPacer>,
     ) -> Self {
-        Self::with_limits(ram_cache, disk_cache, pacer, 16, 12)
+        Self::new_with_telemetry(
+            ram_cache,
+            disk_cache,
+            pacer,
+            Arc::new(TelemetryStore::new()),
+        )
+    }
+
+    pub fn new_with_telemetry(
+        ram_cache: Arc<RamRingCache>,
+        disk_cache: Arc<DiskLruCache>,
+        pacer: Arc<AntiBanPacer>,
+        telemetry: Arc<TelemetryStore>,
+    ) -> Self {
+        Self::with_limits_and_telemetry(ram_cache, disk_cache, pacer, telemetry, 16, 12)
     }
 
     pub fn with_limits(
@@ -184,20 +182,109 @@ impl StreamEngine {
         max_bulk_connections: usize,
         per_account_limit: usize,
     ) -> Self {
+        Self::with_limits_and_telemetry(
+            ram_cache,
+            disk_cache,
+            pacer,
+            Arc::new(TelemetryStore::new()),
+            max_bulk_connections,
+            per_account_limit,
+        )
+    }
+
+    pub fn with_limits_and_telemetry(
+        ram_cache: Arc<RamRingCache>,
+        disk_cache: Arc<DiskLruCache>,
+        pacer: Arc<AntiBanPacer>,
+        telemetry: Arc<TelemetryStore>,
+        max_bulk_connections: usize,
+        per_account_limit: usize,
+    ) -> Self {
+        let (prefetch_gen_tx, _) = watch::channel(1u64);
         Self {
             ram_cache,
             disk_cache,
             pacer,
+            telemetry,
             dc_auth_states: Arc::new(RwLock::new(HashMap::new())),
+            dc_disconnect_cooldowns: Mutex::new(HashMap::new()),
             media_meta: Mutex::new(BoundedLruMap::new(MAX_MEDIA_META_ENTRIES)),
             refresh_locks: Mutex::new(BoundedLruMap::new(MAX_REFRESH_LOCK_ENTRIES)),
             in_flight: Arc::new(Mutex::new(HashMap::new())),
+            in_flight_gen: AtomicU64::new(1),
             bulk_semaphore: Arc::new(Semaphore::new(max_bulk_connections.max(1))),
             per_account_limit: per_account_limit.max(1),
             account_semaphores: RwLock::new(HashMap::new()),
             express_semaphores: RwLock::new(HashMap::new()),
             prefetch_semaphore: Arc::new(Semaphore::new(4)),
+            prefetch_gen_tx,
+            prefetch_target: std::sync::Mutex::new(None),
             slot_rr: AtomicUsize::new(0),
+        }
+    }
+
+    pub fn advance_prefetch_gen(&self) -> u64 {
+        let mut next = 1u64;
+        self.prefetch_gen_tx.send_modify(|g| {
+            *g = g.wrapping_add(1);
+            next = *g;
+        });
+        next
+    }
+
+    pub fn current_prefetch_gen(&self) -> u64 {
+        *self.prefetch_gen_tx.borrow()
+    }
+
+    pub fn advance_prefetch_gen_for_target(
+        &self,
+        chat_id: i64,
+        message_id: i32,
+        next_page_offset: i64,
+    ) -> u64 {
+        let should_advance = {
+            let mut target = self
+                .prefetch_target
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let page_sz = CHUNK_PAGE_SIZE as i64;
+            let advance = match *target {
+                Some((c, m, last_off)) => {
+                    c != chat_id
+                        || m != message_id
+                        || next_page_offset < last_off
+                        || next_page_offset > last_off + page_sz * 4
+                }
+                None => false,
+            };
+            *target = Some((chat_id, message_id, next_page_offset));
+            advance
+        };
+        if should_advance {
+            self.advance_prefetch_gen()
+        } else {
+            self.current_prefetch_gen()
+        }
+    }
+
+    async fn maybe_disconnect_dc(
+        &self,
+        slot: usize,
+        dc_id: i32,
+        is_express: bool,
+        handle: &grammers_mtsender::SenderPoolHandle,
+    ) {
+        let should = {
+            let mut map = self.dc_disconnect_cooldowns.lock().await;
+            should_disconnect_dc_now(
+                &mut map,
+                (slot, dc_id, is_express),
+                std::time::Instant::now(),
+            )
+        };
+        if should {
+            handle.disconnect_from_dc(dc_id);
+            self.telemetry.record_dc_disconnect(dc_id);
         }
     }
 
@@ -279,7 +366,7 @@ impl StreamEngine {
         if let Some(lock) = lru.get_cloned(&key) {
             return lock;
         }
-        while lru.map.len() >= lru.max_entries {
+        while lru.is_full() {
             lru.evict_one_matching(|lock| lock.try_lock().is_ok());
         }
         let lock = Arc::new(Mutex::new(()));
@@ -380,7 +467,6 @@ impl StreamEngine {
     {
         let key: DcAuthKey = (slot, dc_id);
 
-        // Fast read path
         let maybe_rx = {
             let map = self.dc_auth_states.read().await;
             match map.get(&key) {
@@ -406,8 +492,8 @@ impl StreamEngine {
             return res;
         }
 
-        // Write lock singleflight transition
         let mut rx = {
+            // singleflight under write lock so concurrent callers share one dc auth
             let mut map = self.dc_auth_states.write().await;
             let prev_failures = match map.get(&key) {
                 Some(DcAuthState::Authed) => return Ok(()),
@@ -514,6 +600,7 @@ impl StreamEngine {
         };
 
         if let Some(bytes) = self.ram_cache.get(&key) {
+            self.telemetry.record_ram_hit();
             self.pacer.record_delivered_bytes(bytes.len());
             return Ok(bytes);
         }
@@ -523,19 +610,24 @@ impl StreamEngine {
             .get_chunk_async(meta.dc_id, meta.doc_id, page_offset)
             .await
         {
+            self.telemetry.record_disk_hit();
             self.ram_cache.insert(key, bytes.clone());
             self.pacer.record_delivered_bytes(bytes.len());
             return Ok(bytes);
         }
 
-        // Single-flight deduplication for concurrent requests to the same page
+        self.telemetry.record_cache_miss();
+
         let mut guard = {
             let mut map = self.in_flight.lock().await;
             if let Some(existing) = map.get(&key) {
-                let mut existing_rx = existing.clone();
+                let mut existing_rx = existing.rx.clone();
                 drop(map);
                 loop {
                     if let Some(res) = existing_rx.borrow().clone() {
+                        if res.is_ok() {
+                            self.telemetry.record_singleflight_hit();
+                        }
                         return res;
                     }
                     if existing_rx.changed().await.is_err() {
@@ -544,10 +636,12 @@ impl StreamEngine {
                 }
             }
             let (tx, rx) = watch::channel(None);
-            map.insert(key, rx);
+            let gen = self.in_flight_gen.fetch_add(1, Ordering::Relaxed);
+            map.insert(key, InFlightEntry { gen, rx });
             InFlightGuard {
                 in_flight: Arc::clone(&self.in_flight),
                 key,
+                gen,
                 tx: Some(tx),
             }
         };
@@ -564,7 +658,10 @@ impl StreamEngine {
         if let Some(tx) = guard.tx.take() {
             let _ = tx.send(Some(result.clone()));
         }
-        self.in_flight.lock().await.remove(&key);
+        {
+            let mut map = self.in_flight.lock().await;
+            remove_in_flight_if_gen(&mut map, &key, guard.gen);
+        }
         drop(guard);
         result
     }
@@ -591,7 +688,6 @@ impl StreamEngine {
             candidates = authorized;
         }
 
-        // Rotate start slot via round-robin across healthy candidates
         let rr_idx = self.slot_rr.fetch_add(1, Ordering::Relaxed);
         let mut ordered = Vec::with_capacity(candidates.len());
         for i in 0..candidates.len() {
@@ -600,7 +696,6 @@ impl StreamEngine {
                 ordered.push(s);
             }
         }
-        // Append cooling slots as fallback so we don't fail if all are briefly cooling
         for s in candidates {
             if !ordered.contains(&s) {
                 ordered.push(s);
@@ -617,9 +712,22 @@ impl StreamEngine {
                 continue;
             };
 
-            self.pacer
-                .wait_for_slot(slot, CHUNK_PAGE_SIZE, is_express)
-                .await;
+            let max_cooldown_wait = if is_express {
+                Some(EXPRESS_MAX_COOLDOWN_SLEEP)
+            } else {
+                None
+            };
+            if let Err(rem_secs) = self
+                .pacer
+                .wait_for_slot_bounded(slot, CHUNK_PAGE_SIZE, is_express, max_cooldown_wait)
+                .await
+            {
+                last_err = format!("FLOOD_WAIT_{rem_secs}: express slot {slot} cooling");
+                if attempt + 1 >= ordered.len() {
+                    break;
+                }
+                continue;
+            }
 
             let _account_permit = self
                 .get_account_semaphore(slot, is_express)
@@ -639,11 +747,38 @@ impl StreamEngine {
                 None
             };
 
-            let client = if is_express {
-                slot_entry.express_client.clone()
+            let (mut client, mut pool_handle) = if is_express {
+                slot_entry.express_client_and_handle()
             } else {
-                slot_entry.next_bulk_client()
+                slot_entry.next_bulk_client_and_handle()
             };
+
+            if !slot_entry.is_runner_alive(is_express) {
+                let msg = format!("SenderPoolRunner exited on slot {slot} (express={is_express})");
+                self.telemetry.record_runner_drop(current_meta.dc_id, &msg);
+                let recovered = slot_entry.recover_dead_lanes(is_express, false);
+                if recovered > 0 {
+                    self.telemetry.record_runner_recovery(
+                        current_meta.dc_id,
+                        &format!("slot={slot} express={is_express} lanes={recovered}"),
+                    );
+                    (client, pool_handle) = if is_express {
+                        slot_entry.express_client_and_handle()
+                    } else {
+                        slot_entry.next_bulk_client_and_handle()
+                    };
+                } else {
+                    last_err = msg;
+                    if attempt > 0 {
+                        self.telemetry.record_retry(current_meta.dc_id);
+                    }
+                    continue;
+                }
+            }
+
+            if attempt > 0 {
+                self.telemetry.record_retry(current_meta.dc_id);
+            }
 
             let home_dc = slot_entry
                 .session
@@ -693,6 +828,7 @@ impl StreamEngine {
             };
 
             let timeout_secs = if is_express { 12 } else { 20 };
+            let wire_start = std::time::Instant::now();
             let res = tokio::time::timeout(
                 std::time::Duration::from_secs(timeout_secs),
                 client.invoke_in_dc(current_meta.dc_id, &req),
@@ -701,31 +837,55 @@ impl StreamEngine {
 
             match res {
                 Ok(Ok(tl::enums::upload::File::File(f))) => {
+                    let lat_ms = wire_start.elapsed().as_millis() as u64;
+                    self.telemetry
+                        .record_chunk_success(current_meta.dc_id, f.bytes.len(), lat_ms);
                     self.pacer.report_success(slot, f.bytes.len()).await;
                     return Ok(Bytes::from(f.bytes));
                 }
                 Ok(Ok(tl::enums::upload::File::CdnRedirect(_))) => {
+                    self.telemetry.record_error(
+                        current_meta.dc_id,
+                        "cdn_redirect",
+                        "CDN redirects unsupported",
+                    );
                     return Err("CDN redirects unsupported".to_string());
                 }
                 Ok(Err(e)) => {
                     let err_str = format!("{e:?}");
                     if err_str.contains("AUTH_KEY_UNREGISTERED") {
+                        self.maybe_disconnect_dc(
+                            slot,
+                            current_meta.dc_id,
+                            is_express,
+                            &pool_handle,
+                        )
+                        .await;
                         self.clear_authed_dc(slot, current_meta.dc_id).await;
                         if self
                             .ensure_dc_authed(&client, slot, current_meta.dc_id, home_dc)
                             .await
                             .is_ok()
                         {
+                            let retry_start = std::time::Instant::now();
                             if let Ok(Ok(tl::enums::upload::File::File(f))) = tokio::time::timeout(
                                 std::time::Duration::from_secs(timeout_secs),
                                 client.invoke_in_dc(current_meta.dc_id, &req),
                             )
                             .await
                             {
+                                let lat_ms = retry_start.elapsed().as_millis() as u64;
+                                self.telemetry.record_chunk_success(
+                                    current_meta.dc_id,
+                                    f.bytes.len(),
+                                    lat_ms,
+                                );
                                 self.pacer.report_success(slot, f.bytes.len()).await;
                                 return Ok(Bytes::from(f.bytes));
                             }
                         }
+                        self.telemetry
+                            .record_error(current_meta.dc_id, "auth_key", &err_str);
                         last_err = err_str;
                     } else if err_str.contains("FILE_REFERENCE_EXPIRED") {
                         if let Ok(refreshed) = self
@@ -737,7 +897,6 @@ impl StreamEngine {
                             .await
                         {
                             current_meta = refreshed;
-                            // Retry same slot with fresh file_reference
                             let retry_loc = if current_meta.is_photo {
                                 tl::enums::InputFileLocation::InputPhotoFileLocation(
                                     tl::types::InputPhotoFileLocation {
@@ -764,27 +923,52 @@ impl StreamEngine {
                                 offset: page_offset,
                                 limit: CHUNK_PAGE_SIZE as i32,
                             };
+                            let retry_start = std::time::Instant::now();
                             if let Ok(Ok(tl::enums::upload::File::File(f))) = tokio::time::timeout(
                                 std::time::Duration::from_secs(timeout_secs),
                                 client.invoke_in_dc(current_meta.dc_id, &retry_req),
                             )
                             .await
                             {
+                                let lat_ms = retry_start.elapsed().as_millis() as u64;
+                                self.telemetry.record_chunk_success(
+                                    current_meta.dc_id,
+                                    f.bytes.len(),
+                                    lat_ms,
+                                );
                                 self.pacer.report_success(slot, f.bytes.len()).await;
                                 return Ok(Bytes::from(f.bytes));
                             }
                         }
+                        self.telemetry.record_error(
+                            current_meta.dc_id,
+                            "file_ref_expired",
+                            &err_str,
+                        );
                         last_err = err_str;
                     } else if let Some(wait_secs) = extract_flood_wait_secs(&err_str) {
+                        self.telemetry
+                            .record_flood_wait(current_meta.dc_id, wait_secs);
                         self.pacer.report_flood_wait(slot, wait_secs).await;
                         last_err = format!("FLOOD_WAIT_{wait_secs}: {err_str}");
-                        // Short FLOOD_WAIT (<= 5s) is retried after pacer's cooldown in wait_for_slot;
-                        // longer waits abort once all distinct slots have been tried.
                         if wait_secs > 5 && attempt + 1 >= ordered.len() {
                             break;
                         }
                         continue;
+                    } else if is_runner_dropped_error(&err_str) {
+                        self.telemetry
+                            .record_runner_drop(current_meta.dc_id, &err_str);
+                        let recovered = slot_entry.recover_dead_lanes(is_express, true);
+                        if recovered > 0 {
+                            self.telemetry.record_runner_recovery(
+                                current_meta.dc_id,
+                                &format!("slot={slot} express={is_express} lanes={recovered}"),
+                            );
+                        }
+                        last_err = err_str;
                     } else if is_permanent_file_rpc_error(&err_str) {
+                        self.telemetry
+                            .record_error(current_meta.dc_id, "permanent_rpc", &err_str);
                         if slot > 0 {
                             pool.mark_chat_inaccessible(slot, current_meta.chat_id)
                                 .await;
@@ -795,11 +979,17 @@ impl StreamEngine {
                         }
                         continue;
                     } else {
+                        self.telemetry
+                            .record_error(current_meta.dc_id, "rpc", &err_str);
                         last_err = err_str;
                     }
                 }
                 Err(_) => {
-                    last_err = format!("GetFile timeout on slot {slot}");
+                    let msg = format!("GetFile timeout on slot {slot}");
+                    self.telemetry.record_timeout(current_meta.dc_id, &msg);
+                    self.maybe_disconnect_dc(slot, current_meta.dc_id, is_express, &pool_handle)
+                        .await;
+                    last_err = msg;
                 }
             }
 
@@ -828,11 +1018,15 @@ impl StreamEngine {
             chat_id,
             slot0.resolve_peer_ref_with_dialogs(chat_id).await?,
         );
-        let msgs = slot0
-            .express_client
-            .get_messages_by_id(peer_ref, &[message_id])
-            .await
-            .map_err(|e| format!("Failed to refresh message: {e}"))?;
+        let msgs = tokio::time::timeout(
+            MTPROTO_RPC_TIMEOUT,
+            slot0
+                .express_client
+                .get_messages_by_id(peer_ref, &[message_id]),
+        )
+        .await
+        .map_err(|_| "Timed out refreshing message".to_string())?
+        .map_err(|e| format!("Failed to refresh message: {e}"))?;
         let msg = msgs
             .into_iter()
             .flatten()
@@ -849,13 +1043,33 @@ impl StreamEngine {
         if meta.size_bytes == 0 {
             return;
         }
+        let gen = self.advance_prefetch_gen();
+        {
+            let mut target = self
+                .prefetch_target
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            *target = Some((meta.chat_id, meta.message_id, 0));
+        }
+
         let engine_head = Arc::clone(self);
         let pool_head = Arc::clone(&pool);
         let meta_head = meta.clone();
+        let mut rx_head = self.prefetch_gen_tx.subscribe();
+        let rx_head_check = rx_head.clone();
         tokio::spawn(async move {
-            let _ = engine_head
-                .fetch_page(&pool_head, &meta_head, 0, true)
-                .await;
+            tokio::select! {
+                biased;
+                _ = wait_for_prefetch_gen_change(&mut rx_head, gen) => {}
+                _ = async move {
+                    if *rx_head_check.borrow() != gen {
+                        return;
+                    }
+                    let _ = engine_head
+                        .fetch_page(&pool_head, &meta_head, 0, true)
+                        .await;
+                } => {}
+            }
         });
 
         let page_sz = CHUNK_PAGE_SIZE as u64;
@@ -864,10 +1078,21 @@ impl StreamEngine {
             let tail_offset = (raw_tail - (raw_tail % page_sz)) as i64;
             if tail_offset > 0 {
                 let engine_tail = Arc::clone(self);
+                let mut rx_tail = self.prefetch_gen_tx.subscribe();
+                let rx_tail_check = rx_tail.clone();
                 tokio::spawn(async move {
-                    let _ = engine_tail
-                        .fetch_page(&pool, &meta, tail_offset, true)
-                        .await;
+                    tokio::select! {
+                        biased;
+                        _ = wait_for_prefetch_gen_change(&mut rx_tail, gen) => {}
+                        _ = async move {
+                            if *rx_tail_check.borrow() != gen {
+                                return;
+                            }
+                            let _ = engine_tail
+                                .fetch_page(&pool, &meta, tail_offset, true)
+                                .await;
+                        } => {}
+                    }
                 });
             }
         }
@@ -879,6 +1104,8 @@ impl StreamEngine {
         meta: MediaStreamMeta,
         next_page_offset: i64,
     ) {
+        let gen =
+            self.advance_prefetch_gen_for_target(meta.chat_id, meta.message_id, next_page_offset);
         let page_sz = CHUNK_PAGE_SIZE as i64;
         for step in 0..2i64 {
             let off = next_page_offset + step * page_sz;
@@ -896,11 +1123,22 @@ impl StreamEngine {
             let engine = Arc::clone(self);
             let pool_ref = Arc::clone(&pool);
             let meta_ref = meta.clone();
+            let mut rx_cancel = self.prefetch_gen_tx.subscribe();
+            let rx_check = rx_cancel.clone();
             tokio::spawn(async move {
-                let Ok(_permit) = engine.prefetch_semaphore.acquire().await else {
-                    return;
-                };
-                let _ = engine.fetch_page(&pool_ref, &meta_ref, off, false).await;
+                tokio::select! {
+                    biased;
+                    _ = wait_for_prefetch_gen_change(&mut rx_cancel, gen) => {}
+                    _ = async move {
+                        let Ok(_permit) = engine.prefetch_semaphore.acquire().await else {
+                            return;
+                        };
+                        if *rx_check.borrow() != gen {
+                            return;
+                        }
+                        let _ = engine.fetch_page(&pool_ref, &meta_ref, off, false).await;
+                    } => {}
+                }
             });
         }
     }
@@ -1134,7 +1372,6 @@ mod tests {
     async fn test_express_and_bulk_semaphore_lane_isolation() {
         let engine = test_engine(2, 2);
 
-        // Saturate both bulk account permits (limit 2) and global bulk permits (limit 2)
         let bulk_sem = engine.get_account_semaphore(0, false).await;
         let _b1 = bulk_sem.acquire().await.unwrap();
         let _b2 = bulk_sem.acquire().await.unwrap();
@@ -1144,14 +1381,12 @@ mod tests {
         assert!(bulk_sem.try_acquire().is_err());
         assert!(engine.bulk_semaphore.try_acquire().is_err());
 
-        // Express lane for the same slot must remain completely unblocked
         let express_sem = engine.get_account_semaphore(0, true).await;
         let exp_permit = express_sem
             .try_acquire()
             .expect("express lane must not be starved by saturated bulk lane");
         drop(exp_permit);
 
-        // Cleanup removes both maps for the slot
         engine.cleanup_account_semaphores(Some(0)).await;
         assert!(engine.account_semaphores.read().await.is_empty());
         assert!(engine.express_semaphores.read().await.is_empty());
@@ -1193,19 +1428,16 @@ mod tests {
         let mut map: BoundedLruMap<&str, i32> = BoundedLruMap::new(2);
         map.insert("a", 1);
         map.insert("b", 2);
-        assert_eq!(map.map.len(), 2);
+        assert_eq!(map.len(), 2);
 
-        // Touch "a" so "b" becomes LRU
         assert_eq!(map.get_cloned(&"a"), Some(1));
 
-        // Overwrite "a" must not evict "b" or grow beyond capacity
         map.insert("a", 10);
-        assert_eq!(map.map.len(), 2);
+        assert_eq!(map.len(), 2);
         assert_eq!(map.get_cloned(&"b"), Some(2));
 
-        // Now "a" is LRU after touching "b"; inserting "c" evicts "a"
         map.insert("c", 3);
-        assert_eq!(map.map.len(), 2);
+        assert_eq!(map.len(), 2);
         assert_eq!(map.get_cloned(&"a"), None);
         assert_eq!(map.get_cloned(&"b"), Some(2));
         assert_eq!(map.get_cloned(&"c"), Some(3));
@@ -1241,7 +1473,6 @@ mod tests {
             .await;
         });
 
-        // Wait briefly so leader registers the in-flight entry
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
 
         let waiter_res = engine
@@ -1260,6 +1491,82 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_in_flight_guard_generation_prevents_stale_removal() {
+        let engine = test_engine(4, 4);
+        let key = PageKey {
+            dc_id: 2,
+            doc_id: 777_001,
+            offset: 0,
+        };
+        let (tx_old, rx_old) = watch::channel(None);
+        let (tx_new, rx_new) = watch::channel(None);
+
+        let old_guard = InFlightGuard {
+            in_flight: Arc::clone(&engine.in_flight),
+            key,
+            gen: 1,
+            tx: Some(tx_old),
+        };
+        {
+            let mut map = engine.in_flight.lock().await;
+            map.insert(key, InFlightEntry { gen: 1, rx: rx_old });
+            map.insert(key, InFlightEntry { gen: 2, rx: rx_new });
+        }
+
+        drop(old_guard);
+
+        let map = engine.in_flight.lock().await;
+        let entry = map
+            .get(&key)
+            .expect("stale guard drop must NOT remove newer leader entry");
+        assert_eq!(entry.gen, 2);
+        drop(tx_new);
+    }
+
+    #[tokio::test]
+    async fn test_singleflight_waiter_records_telemetry_hit() {
+        let engine = test_engine(4, 4);
+        let meta = MediaStreamMeta {
+            chat_id: 3003,
+            message_id: 88,
+            dc_id: 2,
+            doc_id: 888_003,
+            access_hash: 789,
+            file_reference: vec![1, 2, 3],
+            size_bytes: 1024,
+            mime_type: "video/mp4".to_string(),
+            filename: "sf.mp4".to_string(),
+            is_photo: false,
+            photo_thumb_size: String::new(),
+        };
+
+        let eng_leader = Arc::clone(&engine);
+        let meta_leader = meta.clone();
+        let leader = tokio::spawn(async move {
+            eng_leader
+                .fetch_page_with(&meta_leader, 0, || async {
+                    tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+                    Ok(Bytes::from_static(b"coalesced-data"))
+                })
+                .await
+        });
+
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        let waiter_res = engine
+            .fetch_page_with(&meta, 0, || async {
+                Ok(Bytes::from_static(b"should_not_run"))
+            })
+            .await
+            .expect("waiter should receive leader bytes");
+        assert_eq!(waiter_res, Bytes::from_static(b"coalesced-data"));
+        assert_eq!(
+            leader.await.unwrap().unwrap(),
+            Bytes::from_static(b"coalesced-data")
+        );
+        assert_eq!(engine.telemetry.snapshot().singleflight_hits, 1);
+    }
+
+    #[tokio::test]
     async fn test_refresh_file_reference_disconnected_and_uncached_self_user() {
         let engine = test_engine(4, 4);
         let pool = Arc::new(MultiAccountPool::new([0x44u8; 32]));
@@ -1269,7 +1576,6 @@ mod tests {
             .unwrap_err();
         assert!(err.contains("Primary account not connected"));
 
-        // Verify uncached self_user normalization path used by refresh_file_reference
         use grammers_session::types::PeerId;
         let self_id = 6_161_427_514_i64;
         let sess_dir =
@@ -1310,7 +1616,6 @@ mod tests {
             photo_thumb_size: String::new(),
         };
 
-        // Cancel first fetch mid-flight (simulating VLC disconnect / seek)
         let timed_out = tokio::time::timeout(
             std::time::Duration::from_millis(30),
             engine.fetch_page_with(&meta, 0, || async {
@@ -1325,7 +1630,6 @@ mod tests {
             "Drop guard must remove cancelled key from in_flight"
         );
 
-        // Subsequent fetch for the same PageKey must succeed cleanly
         let second = engine
             .fetch_page_with(&meta, 0, || async { Ok(Bytes::from_static(b"fresh-page")) })
             .await
@@ -1382,10 +1686,8 @@ mod tests {
         for id in 0..MAX_MEDIA_META_ENTRIES as i32 {
             engine.put_media_meta(make_meta(id)).await;
         }
-        // Touch entry 0 so it becomes MRU; entry 1 is now LRU
         assert!(engine.get_media_meta(1, 0).await.is_some());
 
-        // Inserting one more must evict entry 1, keeping entry 0 and the new entry
         engine
             .put_media_meta(make_meta(MAX_MEDIA_META_ENTRIES as i32))
             .await;
@@ -1396,7 +1698,6 @@ mod tests {
             .await
             .is_some());
 
-        // Test refresh_locks bounded LRU keeps active (held) lock
         let active_lock = engine.get_refresh_lock((1, 0)).await;
         let _active_guard = active_lock.lock().await;
         for id in 1..=(MAX_REFRESH_LOCK_ENTRIES as i32 + 10) {
@@ -1405,10 +1706,80 @@ mod tests {
         let still_same = engine.get_refresh_lock((1, 0)).await;
         assert!(Arc::ptr_eq(&active_lock, &still_same));
         assert_eq!(
-            engine.refresh_locks.lock().await.map.len(),
+            engine.refresh_locks.lock().await.len(),
             MAX_REFRESH_LOCK_ENTRIES
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_dc_disconnect_cooldown_debounces_burst_timeouts() {
+        let mut map = HashMap::new();
+        let t0 = std::time::Instant::now();
+        let key = (0usize, 1i32, true);
+        assert!(should_disconnect_dc_now(&mut map, key, t0));
+        assert!(!should_disconnect_dc_now(
+            &mut map,
+            key,
+            t0 + std::time::Duration::from_secs(2)
+        ));
+        assert!(should_disconnect_dc_now(
+            &mut map,
+            (0usize, 4i32, true),
+            t0 + std::time::Duration::from_secs(2)
+        ));
+        assert!(should_disconnect_dc_now(
+            &mut map,
+            key,
+            t0 + std::time::Duration::from_secs(6)
+        ));
+    }
+
+    #[test]
+    fn test_is_runner_dropped_error_matches_grammers_variants() {
+        assert!(is_runner_dropped_error(
+            "Dropped(\"SenderPoolRunner was dropped during retry at send\")"
+        ));
+        assert!(is_runner_dropped_error(
+            "Dropped(\"SenderPooLRunner was dropped\")"
+        ));
+        assert!(is_runner_dropped_error("SenderPoolRunner exited"));
+        assert!(!is_runner_dropped_error("GetFile timeout on slot 0"));
+    }
+
+    #[tokio::test]
+    async fn test_prefetch_generation_cancels_superseded_task() {
+        let engine = test_engine(4, 4);
+        let gen1 = engine.advance_prefetch_gen_for_target(100, 1, 0);
+        assert_eq!(
+            engine.advance_prefetch_gen_for_target(100, 1, CHUNK_PAGE_SIZE as i64),
+            gen1
+        );
+
+        let mut rx = engine.prefetch_gen_tx.subscribe();
+        let completed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let completed_bg = Arc::clone(&completed);
+        let handle = tokio::spawn(async move {
+            tokio::select! {
+                biased;
+                _ = wait_for_prefetch_gen_change(&mut rx, gen1) => false,
+                _ = async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                    completed_bg.store(true, Ordering::SeqCst);
+                    true
+                } => true,
+            }
+        });
+
+        tokio::task::yield_now().await;
+        let gen2 = engine.advance_prefetch_gen_for_target(100, 1, 0);
+        assert!(gen2 > gen1);
+        let finished_normally = handle.await.unwrap();
+        assert!(!finished_normally);
+        assert!(!completed.load(Ordering::SeqCst));
+
+        let gen3 = engine.advance_prefetch_gen_for_target(100, 2, 0);
+        assert!(gen3 > gen2);
     }
 }

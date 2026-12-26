@@ -43,6 +43,10 @@ object TelemetryClient {
         "path",
         "token",
         "session",
+        "url",
+        "stream_url",
+        "streamurl",
+        "title",
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -157,7 +161,7 @@ object TelemetryClient {
                 writer.flush()
             }
 
-            // Read status to complete the HTTP request cleanly; ignore response body.
+            // touch responseCode to flush the request even though we ignore the body
             connection.responseCode
         } finally {
             connection?.disconnect()

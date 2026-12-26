@@ -194,7 +194,6 @@ async def test_queue_manager_resets_split_progress_and_tracks_multipart_upload(t
     assert events[splitting_idx][1] == 100.0
     assert events[splitting_idx][5] == 3
 
-    # Transition to UPLOADING must reset progress from 100.0 back to 0.0
     first_uploading = events[splitting_idx + 1]
     assert first_uploading[0] == UploadStatus.UPLOADING
     assert first_uploading[1] == 0.0
@@ -260,6 +259,7 @@ async def test_never_marks_completed_without_telegram_confirmation(tmp_path, mon
     assert item.status != UploadStatus.COMPLETED
 
 
+# retrying one failed upload part shouldnt reset progress for parts already accepted
 @pytest.mark.asyncio
 async def test_retrying_state_and_partial_part_retry(tmp_path, monkeypatch):
     f = tmp_path / "large.mkv"
@@ -307,7 +307,6 @@ async def test_retrying_state_and_partial_part_retry(tmp_path, monkeypatch):
     assert item.message_ids == [301]
     assert called_parts == [1, 2]
 
-    # Mark failed and retry: part 1 must be skipped, only parts 2 and 3 uploaded
     item.status = UploadStatus.FAILED
     assert qm.retry_task("retry-parts-1") is True
     assert item.status == UploadStatus.QUEUED
@@ -363,6 +362,7 @@ async def test_destination_unavailable_pauses_task_with_reason(tmp_path, monkeyp
         await qm.stop_workers()
 
 
+# concurrent upload updates need reconciliation to agree on final state
 def test_concurrency_and_reconciliation_endpoints(authorized_upload_client, tmp_path, monkeypatch):
     from app.routes.upload import queue_manager as global_qm
     from app.socket_handlers import _item_to_state_dict

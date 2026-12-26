@@ -122,7 +122,6 @@ export function MobileQrModal({ open, onOpenChange, video }: MobileQrModalProps)
           </div>
         ) : mobileInfo ? (
           <div className="space-y-4 pt-2">
-            {/* Scannable QR Code */}
             <div className="flex flex-col items-center justify-center p-4 rounded-xl bg-muted/40 border border-border space-y-2.5">
               <div className="p-2.5 rounded-xl bg-white shadow-md">
                 {mobileInfo.lan_qrcode_data_url ? (
@@ -151,7 +150,6 @@ export function MobileQrModal({ open, onOpenChange, video }: MobileQrModalProps)
               )}
             </div>
 
-            {/* Quick Action Buttons */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
               <Button
                 variant="outline"

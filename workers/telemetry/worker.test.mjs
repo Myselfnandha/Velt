@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import worker from "./worker.js";
 
 function createMockDb({ shouldThrow = false } = {}) {
+  // mimic the chained d1 prepare().bind().run() api in memory
   const statements = [];
   const rows = [];
 

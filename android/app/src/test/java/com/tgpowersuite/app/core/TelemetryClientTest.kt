@@ -35,10 +35,8 @@ class TelemetryClientTest {
 
         assertTrue(first.isNotBlank())
         assertEquals(first, second)
-        // Must parse as a valid UUID
         UUID.fromString(first)
 
-        // Distinct backing prefs produce a distinct install ID
         val other = TelemetryClient.getOrCreateInstallId(FakePrefsContext())
         assertNotEquals(first, other)
     }

@@ -28,19 +28,16 @@ def test_resume_dual_schema_normalization():
     assert len(matched) == 1
     item = matched[0]
 
-    # Verify backend schema keys
     assert item["last_position_seconds"] == 1500.0
     assert item["duration_seconds"] == 3000.0
     assert item["progress_percent"] == 50.0
 
-    # Verify frontend normalized schema keys
     assert item["playback_seconds"] == 1500.0
     assert item["total_seconds"] == 3000.0
     assert item["percent"] == 50.0
     assert item["thumb_url"] == f"/dl/{chat_id}/{msg_id}/thumb"
     assert "last_watched" in item
 
-    # Cleanup
     playback_tracker.remove_progress(chat_id, msg_id)
 
 
@@ -49,7 +46,6 @@ def test_resume_prevents_accidental_initial_overwrite():
     chat_id = "test_guard_chat"
     msg_id = 112233
 
-    # User watched 45 minutes (2700s)
     playback_tracker.update_progress(
         chat_id=chat_id,
         message_id=msg_id,
@@ -59,7 +55,6 @@ def test_resume_prevents_accidental_initial_overwrite():
         file_size=2000000000
     )
 
-    # A delayed client starts from 00:00 and reports 5 seconds without reset
     playback_tracker.update_progress(
         chat_id=chat_id,
         message_id=msg_id,
@@ -72,11 +67,9 @@ def test_resume_prevents_accidental_initial_overwrite():
 
     prog = playback_tracker.get_playback_progress(chat_id, msg_id)
     assert prog is not None
-    # Watch position must stay preserved at 2700s!
     assert prog["last_position_seconds"] == 2700.0
     assert prog["playback_seconds"] == 2700.0
 
-    # If is_reset=True is explicitly passed, it should reset
     playback_tracker.update_progress(
         chat_id=chat_id,
         message_id=msg_id,
@@ -89,7 +82,6 @@ def test_resume_prevents_accidental_initial_overwrite():
     prog_reset = playback_tracker.get_playback_progress(chat_id, msg_id)
     assert prog_reset["last_position_seconds"] == 0.0
 
-    # Cleanup
     playback_tracker.remove_progress(chat_id, msg_id)
 
 
@@ -97,8 +89,8 @@ def test_resume_byte_progress_infers_seconds_and_percent():
     """Verify that external players streaming byte ranges update inferred seconds and appear in Continue Watching."""
     chat_id = "test_byte_chat"
     msg_id = 445566
-    file_size = 1000 * 1024 * 1024  # 1GB
-    streamed_offset = 500 * 1024 * 1024  # 500MB (50%)
+    file_size = 1000 * 1024 * 1024
+    streamed_offset = 500 * 1024 * 1024
 
     playback_tracker.update_byte_progress(
         chat_id=chat_id,
@@ -116,7 +108,6 @@ def test_resume_byte_progress_infers_seconds_and_percent():
     assert prog["last_position_seconds"] > 0
     assert prog["playback_seconds"] > 0
 
-    # Cleanup
     playback_tracker.remove_progress(chat_id, msg_id)
 
 
@@ -131,7 +122,6 @@ def test_resume_canonical_deduplication_and_prefix_safety(tmp_path, monkeypatch)
     monkeypatch.setattr("app.services.playback_tracker.DB_PATH", test_db)
     tracker = PlaybackTracker()
 
-    # Save progress under stripped ID and then channel -100 ID
     tracker.update_progress("100555", 42, "Show.S01E01.mkv", last_position_seconds=120.0, duration_seconds=600.0)
     tracker.update_progress("-100100555", 42, "Show.S01E01.mkv", last_position_seconds=240.0, duration_seconds=600.0)
 
@@ -162,7 +152,6 @@ async def test_resume_live_player_heartbeat_protects_against_readahead_overwrite
         file_size=1024 * 1024 * 1024,
     )
 
-    # Background read-ahead at 50MB (~5%) must NOT clobber exact 1800s (50%) player timestamp
     await tracker.aupdate_byte_progress(
         chat_id="-1009911",
         message_id=77,

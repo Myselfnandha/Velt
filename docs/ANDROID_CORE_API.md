@@ -57,6 +57,45 @@ Response `200 OK`:
 }
 ```
 
+### `GET /v1/telemetry`
+
+Returns runtime health, runner counts, cache metrics, and streaming telemetry (`TelemetryMetrics`):
+
+Response `200 OK`:
+```json
+{
+  "status": "ok",
+  "port": 43210,
+  "active_accounts": 1,
+  "runners_alive": 1,
+  "total_runners": 1,
+  "ram_cache_bytes": 4194304,
+  "disk_cache_bytes": 12582912,
+  "disk_cache_max_mb": 512,
+  "throughput_mbs": 14.25,
+  "api_configured": true,
+  "uptime_secs": 120,
+  "chunks_served": 42,
+  "bytes_delivered": 22020096,
+  "bytes_delivered_mb": 21.0,
+  "avg_latency_ms": 185.4,
+  "last_latency_ms": 142,
+  "timeouts": 0,
+  "retries": 0,
+  "errors": 0,
+  "runner_drops": 0,
+  "dc_disconnects": 0,
+  "flood_waits": 0,
+  "last_flood_wait_secs": 0,
+  "ram_cache_hits": 12,
+  "disk_cache_hits": 4,
+  "cache_misses": 26,
+  "active_streams": 1,
+  "per_dc": [],
+  "recent_errors": []
+}
+```
+
 ### `POST /v1/config/api`
 
 Request:
@@ -201,6 +240,40 @@ Response `200 OK`:
 ```
 Errors: `400 INVALID_PASSWORD`.
 
+### `POST /v1/auth/qr/start`
+
+Initiates a Telegram QR code login flow for a slot via `auth.exportLoginToken`.
+
+Request:
+```json
+{
+  "slot": 0
+}
+```
+Response `200 OK` (pending scan):
+```json
+{
+  "status": "pending",
+  "login_token_id": "a1b2c3d4e5f6...",
+  "url": "tg://login?token=...",
+  "expires": 1733200030
+}
+```
+May also return `"status": "authorized"`, `"status": "2fa_required"` (with `login_token_id` and nullable `hint`), or `"status": "expired"`. Errors: `400 INVALID_SLOT`, `400 API_NOT_CONFIGURED`, `429 FLOOD_WAIT`, `502 QR_LOGIN_ERROR`, `502 QR_MIGRATION_ERROR`, `504 QR_LOGIN_TIMEOUT`.
+
+### `POST /v1/auth/qr/poll`
+
+Polls an in-flight QR login token returned by `/v1/auth/qr/start`.
+
+Request:
+```json
+{
+  "slot": 0,
+  "login_token_id": "a1b2c3d4e5f6..."
+}
+```
+Response `200 OK` returns the same status shapes as `/v1/auth/qr/start`: `"pending"` (with refreshed `url`/`expires`), `"authorized"` (with `user_id`, `name`, `username`, `phone`, `is_premium`), `"2fa_required"` (with `login_token_id` and nullable `hint`), or `"expired"`. Errors: `404 LOGIN_TOKEN_NOT_FOUND`, `400 SLOT_MISMATCH`, `429 FLOOD_WAIT`, `502 QR_LOGIN_ERROR`, `504 QR_LOGIN_TIMEOUT`.
+
 ### `POST /v1/auth/logout`
 
 Request:
@@ -237,6 +310,32 @@ Response `200 OK`:
 }
 ```
 `kind` is one of `"user"`, `"group"`, `"channel"`.
+
+### `GET /v1/dialogs/{chatId}/topics?limit=100`
+
+Returns forum topics for a supergroup forum via `messages.getForumTopics`.
+
+Query parameters:
+- `limit` (optional, default `100`, clamped `1..100`)
+
+Response `200 OK`:
+```json
+{
+  "topics": [
+    {
+      "id": 1,
+      "title": "General",
+      "icon_color": 7322096,
+      "icon_emoji_id": null,
+      "unread_count": 0,
+      "last_date": 1733200000,
+      "closed": false,
+      "pinned": true
+    }
+  ]
+}
+```
+Errors: `400 NOT_A_FORUM`, `400 INVALID_PEER`, `502 TOPICS_FAILED`.
 
 ### `GET /v1/chats/{chatId}/messages?limit=40&offset_id=0&filter=all|video|media&q=...`
 
@@ -301,6 +400,11 @@ Response `200 OK`:
 Response `200 OK`: `Content-Type: image/jpeg`, raw JPEG bytes (cached in `<cacheDir>/thumbs/`).
 Response `404 Not Found` if message or thumbnail is missing.
 
+### `GET /v1/chat_photo/{chatId}`
+
+Response `200 OK`: `Content-Type: image/jpeg`, raw JPEG bytes (cached in `<cacheDir>/thumbs/` with `Cache-Control: max-age=86400`).
+Response `404 Not Found` (`NO_CHAT_PHOTO`) if the chat has no profile photo. Errors: `502 PEER_RESOLVE_FAILED`, `502 PHOTO_META_FAILED`.
+
 ### `POST /v1/stream/url`
 
 Request:
@@ -351,6 +455,33 @@ Response `200 OK`:
   "task_id": "9f8e7d6c5b4a..."
 }
 ```
+
+### `POST /v1/upload/cancel`
+
+Cancels an active or queued upload task.
+
+Request:
+```json
+{
+  "task_id": "9f8e7d6c5b4a..."
+}
+```
+Response `200 OK`:
+```json
+{
+  "success": true,
+  "cancelled": true,
+  "task": {
+    "task_id": "9f8e7d6c5b4a...",
+    "kind": "upload",
+    "status": "cancelled",
+    "progress_bytes": 15728640,
+    "total_bytes": 52428800,
+    "speed_bps": 0
+  }
+}
+```
+Errors: `400 INVALID_TASK_ID`, `404 TASK_NOT_FOUND`.
 
 ### `GET /v1/tasks` & `GET /v1/tasks/{taskId}`
 

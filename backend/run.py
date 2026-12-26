@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Velt — Unified High-Speed Telegram MTProto Toolkit
+TPot.G — Unified High-Speed Telegram MTProto Toolkit
 Includes Turbo Uploader, FDM HTTP Streaming Proxy, Channel Sniffer, Remote Downloader, Web UI & Tray.
 """
 
@@ -18,7 +18,6 @@ import faulthandler
 from collections.abc import Mapping
 from pathlib import Path
 
-# Prevent UnicodeEncodeError on Windows cp1252 consoles/pipes (e.g. emojis in startup banner)
 for _stream_name in ("stdout", "stderr"):
     _stream = getattr(sys, _stream_name, None)
     if _stream is not None and hasattr(_stream, "reconfigure"):
@@ -32,7 +31,6 @@ try:
 except Exception:
     pass
 
-# Ensure backend directory is on sys.path
 BASE_DIR = Path(__file__).resolve().parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
@@ -100,6 +98,7 @@ def is_pid_alive(pid: int) -> bool:
         except OSError:
             return False
 
+        # zombies still respond to kill(0), so double-check /proc state on linux
         proc_status = Path(f"/proc/{pid}/status")
         if proc_status.exists():
             try:
@@ -157,6 +156,7 @@ def acquire_pid_lock():
         sock.settimeout(0.5)
         is_port_bound = sock.connect_ex(("127.0.0.1", PORT)) == 0
         sock.close()
+        # ignore stale pid files when nothing is actually listening on the port
         if not is_port_bound:
             try:
                 PID_FILE.unlink(missing_ok=True)
@@ -181,17 +181,17 @@ def release_pid_lock():
 def cli_status():
     pid = get_running_pid()
     if pid:
-        print(f"\n  ✅ Velt is RUNNING (PID: {pid})")
+        print(f"\n  ✅ TPot.G is RUNNING (PID: {pid})")
         print(f"  • Web Dashboard : http://localhost:{PORT}")
         print(f"  • Log File      : {LOG_FILE}\n")
     else:
         if sys.platform != "win32":
             res = subprocess.run(["systemctl", "--user", "is-active", "tg-power-suite.service"], capture_output=True, text=True)
             if res.stdout.strip() == "active":
-                print(f"\n  ✅ Velt is RUNNING via systemd")
+                print(f"\n  ✅ TPot.G is RUNNING via systemd")
                 print(f"  • Web Dashboard : http://localhost:{PORT}\n")
                 return
-        print("\n  ⭕ Velt is NOT running.\n")
+        print("\n  ⭕ TPot.G is NOT running.\n")
 
 def _terminate_matching_repo_processes():
     """Stop orphaned server/rust sidecar processes owned by this workspace without matching wrapper shells."""
@@ -259,7 +259,7 @@ def cli_stop():
 
     pid = get_running_pid()
     if pid:
-        print(f"  🛑 Stopping Velt (PID: {pid})...")
+        print(f"  🛑 Stopping TPot.G (PID: {pid})...")
         try:
             if sys.platform != "win32":
                 os.kill(pid, signal.SIGTERM)
@@ -319,7 +319,7 @@ def should_enable_tray(
 
 
 def cli_restart(enable_tray: bool | None = None, daemon: bool = True):
-    print("  🔄 Restarting Velt...")
+    print("  🔄 Restarting TPot.G...")
     if enable_tray is None:
         enable_tray = should_enable_tray()
     cli_stop()
@@ -328,7 +328,7 @@ def cli_restart(enable_tray: bool | None = None, daemon: bool = True):
         cmd = [sys.executable, str(Path(__file__).resolve()), "start", "--daemon"]
         cmd.append("--tray" if enable_tray else "--no-tray")
         subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        print("  🚀 Velt restarted in background.\n")
+        print("  🚀 TPot.G restarted in background.\n")
     else:
         run_server(enable_tray=enable_tray)
 
@@ -344,7 +344,6 @@ def cli_logs(follow: bool = False, lines: int = 50):
             for l in content[-lines:]:
                 print(l)
     elif sys.platform != "win32":
-        # Read from systemd journal
         cmd = ["journalctl", "--user", "-u", "tg-power-suite.service", "-n", str(lines), "--no-pager"]
         if follow:
             cmd.append("-f")
@@ -361,7 +360,7 @@ def run_server(enable_tray: bool | None = None):
 
     ok, active_pid = acquire_pid_lock()
     if not ok:
-        print(f"\n❌ Error: Velt is already running with PID {active_pid}!")
+        print(f"\n❌ Error: TPot.G is already running with PID {active_pid}!")
         sys.exit(1)
 
     setup_file_logging()
@@ -370,7 +369,7 @@ def run_server(enable_tray: bool | None = None):
     tray_status = "Enabled" if tray_started else ("Unavailable" if enable_tray else "Disabled")
 
     print("\n" + "=" * 60)
-    print("  🚀 Velt — Starting High-Speed Server")
+    print("  🚀 TPot.G — Starting High-Speed Server")
     print("=" * 60)
     print(f"  • Web UI Dashboard : http://localhost:{PORT}")
     print(f"  • Host / Port      : {HOST}:{PORT}")
@@ -378,7 +377,6 @@ def run_server(enable_tray: bool | None = None):
     print(f"  • PID File         : {PID_FILE}")
     print("=" * 60 + "\n")
 
-    # Single-owner Alembic migration procedure for Render / Container startup
     if os.getenv("TG_TEST_MODE") != "1":
         try:
             from alembic.config import Config
@@ -408,32 +406,27 @@ def run_server(enable_tray: bool | None = None):
         release_pid_lock()
 
 def main():
-    parser = argparse.ArgumentParser(description="Velt CLI")
+    parser = argparse.ArgumentParser(description="TPot.G CLI")
     parser.add_argument("--foreground", action="store_true", help="Run in foreground")
     parser.add_argument("--tray", action="store_true", help="Enable system tray icon")
     parser.add_argument("--no-tray", action="store_true", help="Disable system tray icon")
     subparsers = parser.add_subparsers(dest="command")
 
-    # start
-    p_start = subparsers.add_parser("start", help="Start Velt server")
+    p_start = subparsers.add_parser("start", help="Start TPot.G server")
     p_start.add_argument("--tray", action="store_true", help="Enable system tray icon")
     p_start.add_argument("--no-tray", action="store_true", help="Disable system tray icon")
     p_start.add_argument("--daemon", action="store_true", help="Run detached in background")
     p_start.add_argument("--foreground", action="store_true", help="Run in foreground")
 
-    # stop
-    subparsers.add_parser("stop", help="Stop running Velt server")
+    subparsers.add_parser("stop", help="Stop running TPot.G server")
 
-    # restart
-    p_restart = subparsers.add_parser("restart", help="Restart Velt server")
+    p_restart = subparsers.add_parser("restart", help="Restart TPot.G server")
     p_restart.add_argument("--tray", action="store_true", help="Enable system tray icon")
     p_restart.add_argument("--no-tray", action="store_true", help="Disable system tray icon")
     p_restart.add_argument("--daemon", action="store_true", default=True, help="Run detached in background")
 
-    # status
     subparsers.add_parser("status", help="Check running status")
 
-    # logs
     p_logs = subparsers.add_parser("logs", help="View application logs")
     p_logs.add_argument("-f", "--follow", action="store_true", help="Follow live logs")
     p_logs.add_argument("-n", "--lines", type=int, default=50, help="Number of lines")
@@ -458,7 +451,7 @@ def main():
             cmd = [sys.executable, str(Path(__file__).resolve())]
             cmd.append("--tray" if tray_flag else "--no-tray")
             subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-            print("  🚀 Velt started in background.")
+            print("  🚀 TPot.G started in background.")
             return
 
         run_server(enable_tray=tray_flag)

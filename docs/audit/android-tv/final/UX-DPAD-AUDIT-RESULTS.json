@@ -1,0 +1,153 @@
+{
+  "mode": "after",
+  "initial_focus": {
+    "count": 1,
+    "focused": [
+      {
+        "text": "",
+        "desc": "",
+        "bounds": "[57,253][513,325]",
+        "class": "android.view.View"
+      }
+    ],
+    "pkgs": [
+      "com.tgpowersuite.app"
+    ]
+  },
+  "hero_transition_20x": {
+    "passed": 0,
+    "total": 20,
+    "origin_bounds": "[57,253][513,325]",
+    "failures": [
+      {
+        "i": 0,
+        "hero": {
+          "count": 1,
+          "focused": [
+            {
+              "text": "",
+              "desc": "",
+              "bounds": "[60,128][156,194]",
+              "class": "android.view.View"
+            }
+          ],
+          "pkgs": [
+            "com.tgpowersuite.app"
+          ]
+        },
+        "back": {
+          "count": 0,
+          "focused": [],
+          "pkgs": [
+            "com.tgpowersuite.app"
+          ]
+        }
+      },
+      {
+        "i": 1,
+        "hero": {
+          "count": 1,
+          "focused": [
+            {
+              "text": "",
+              "desc": "",
+              "bounds": "[57,253][513,325]",
+              "class": "android.view.View"
+            }
+          ],
+          "pkgs": [
+            "com.tgpowersuite.app"
+          ]
+        },
+        "back": {
+          "count": 0,
+          "focused": [],
+          "pkgs": [
+            "com.tgpowersuite.app"
+          ]
+        }
+      },
+      {
+        "i": 2,
+        "hero": {
+          "count": 1,
+          "focused": [
+            {
+              "text": "",
+              "desc": "",
+              "bounds": "[60,128][156,194]",
+              "class": "android.view.View"
+            }
+          ],
+          "pkgs": [
+            "com.tgpowersuite.app"
+          ]
+        },
+        "back": {
+          "count": 0,
+          "focused": [],
+          "pkgs": [
+            "com.tgpowersuite.app"
+          ]
+        }
+      },
+      {
+        "i": 3,
+        "hero": {
+          "count": 1,
+          "focused": [
+            {
+              "text": "",
+              "desc": "",
+              "bounds": "[57,253][513,325]",
+              "class": "android.view.View"
+            }
+          ],
+          "pkgs": [
+            "com.tgpowersuite.app"
+          ]
+        },
+        "back": {
+          "count": 0,
+          "focused": [],
+          "pkgs": [
+            "com.tgpowersuite.app"
+          ]
+        }
+      },
+      {
+        "i": 4,
+        "hero": {
+          "count": 1,
+          "focused": [
+            {
+              "text": "",
+              "desc": "",
+              "bounds": "[60,128][156,194]",
+              "class": "android.view.View"
+            }
+          ],
+          "pkgs": [
+            "com.tgpowersuite.app"
+          ]
+        },
+        "back": {
+          "count": 0,
+          "focused": [],
+          "pkgs": [
+            "com.tgpowersuite.app"
+          ]
+        }
+      }
+    ]
+  },
+  "remote_stress": {
+    "total_events": 1000,
+    "elapsed_s": 78.6,
+    "zero_focus_samples": 0,
+    "multi_focus_samples": 0,
+    "left_app_samples": 0,
+    "crashes": 0,
+    "anrs": 0
+  }
+}

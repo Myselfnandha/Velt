@@ -5,7 +5,6 @@ from typing import Optional, Dict, Any, List
 from pathlib import Path
 from dataclasses import dataclass, asdict
 
-# Ensure backend directory is in sys.path
 APP_DIR = Path(__file__).resolve().parent.parent
 BACKEND_DIR = APP_DIR.parent
 if str(BACKEND_DIR) not in sys.path:
@@ -110,12 +109,12 @@ class LegacySessionMigrator:
             finally:
                 s.close()
         except Exception as e:
-            # Fallback to immutable snapshot copy if live daemon holds a lock on .session
             logger.debug(f"SQLiteSession open fallback for {path}: {e}")
             import shutil
             import sqlite3
             import tempfile
             from telethon.crypto import AuthKey
+            # copy the live sqlite file before reading so an active telethon lock doesn't block extraction
             with tempfile.TemporaryDirectory() as td:
                 snap = Path(td) / path.name
                 shutil.copy2(path, snap)
@@ -150,7 +149,6 @@ class LegacySessionMigrator:
         migrated = []
         skipped = []
 
-        # 1. Verify owner exists
         user_stmt = select(AppUser).where(AppUser.id == owner_user_id)
         u_res = await self.session.execute(user_stmt)
         user = u_res.scalar_one_or_none()
@@ -168,19 +166,16 @@ class LegacySessionMigrator:
         primary_path = SESSION_FILE_PATH.with_suffix(".session") if not str(SESSION_FILE_PATH).endswith(".session") else SESSION_FILE_PATH
         sec_path = SESSION_FILE_PATH_2.with_suffix(".session") if not str(SESSION_FILE_PATH_2).endswith(".session") else SESSION_FILE_PATH_2
 
-        # 2. Extract Primary Session
         primary_str = self.extract_telethon_string_session(primary_path)
         if not primary_str:
             errors.append(f"Primary session file {primary_path} is missing or has no active auth key.")
         else:
             notes.append(f"Extracted primary StringSession (length={len(primary_str)}).")
 
-        # 3. Extract Secondary Session
         sec_str = self.extract_telethon_string_session(sec_path)
         if sec_str and secondary_telegram_user_id:
             notes.append(f"Extracted secondary StringSession (length={len(sec_str)}).")
 
-        # Live Telegram identity verification if requested
         if verify_live and primary_str:
             from telethon import TelegramClient
             from telethon.sessions import StringSession
@@ -221,9 +216,7 @@ class LegacySessionMigrator:
                 notes=notes + (["Dry run completed: no database modifications were made."] if dry_run else [])
             )
 
-        # 4. Live Migration: Primary Account
         try:
-            # Check if primary account already exists in DB
             account = await self.account_repo.get_by_telegram_user_id(primary_telegram_user_id)
             if account and account.owner_user_id != owner_user_id:
                 raise DuplicateTelegramAccountError(
@@ -239,7 +232,6 @@ class LegacySessionMigrator:
                     status="active"
                 )
 
-            # Encrypt and save to vault
             assert primary_str is not None
             ver = await self.vault_repo.save_session(
                 owner_user_id=owner_user_id,
@@ -247,7 +239,6 @@ class LegacySessionMigrator:
                 plaintext_session=primary_str
             )
 
-            # Cryptographic round-trip verification
             verified_str = await self.vault_repo.load_session(owner_user_id, account.id)
             if verified_str != primary_str:
                 raise RuntimeError("Cryptographic round-trip verification failed on migrated primary session.")
@@ -264,7 +255,6 @@ class LegacySessionMigrator:
         except Exception as pe:
             errors.append(f"Failed migrating primary session: {pe}")
 
-        # 5. Live Migration: Secondary Turbo Account
         if sec_str and secondary_telegram_user_id and not errors:
             try:
                 sec_account = await self.account_repo.get_by_telegram_user_id(secondary_telegram_user_id)

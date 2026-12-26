@@ -148,6 +148,7 @@ async def test_prewarm_dc_client_not_connected_failsafe():
     assert len(pool._prewarming_keys) == 0
 
 
+# a failed keepalive ping must release its semaphore slot so the pool doesnt deadlock
 @pytest.mark.asyncio
 async def test_keepalive_ping_failure_disconnect_and_semaphore_integrity():
     pool = MTProtoSenderPool(max_per_dc=5)

@@ -65,6 +65,7 @@ from app.services.sync_migration import (  # noqa: E402
 from app.services.telegram_sync import TelegramSyncCoordinator  # noqa: E402
 
 
+# in-memory telegram stub covering dialog ordering, retries, and deletes
 class _FakeTelethonClient:
     """In-memory mock Telethon client simulating real handler dispatch and catch-up ordering."""
 
@@ -72,7 +73,6 @@ class _FakeTelethonClient:
         self.self_user_id = self_user_id
         if tenant_user_id:
             self._tenant_user_id = tenant_user_id
-        # Explicitly omit `.user_id` on `.session` to match real Telethon SQLiteSession/StringSession
         self.session = SimpleNamespace(dc_id=5)
         self.handlers: list[tuple] = []
         self.events_timeline: list[str] = []
@@ -182,26 +182,21 @@ async def test_phase1_peer_identity_official_utils_and_collisions(tmp_path):
     resolver = PeerResolver(reg)
     client = _FakeTelethonClient(self_user_id=5550001)
 
-    # Zero dependence on client.session.user_id
     assert not hasattr(client.session, "user_id")
     acct = await resolve_authorized_account_id(client)
     assert acct == 5550001
 
-    # Saved messages 'me' & 'self' resolve through authorized account ID
     saved = await resolver.resolve_peer(client, "me", tenant_id="t1")
     assert saved.canonical_peer_id == "5550001"
     assert saved.is_saved_messages is True
     assert saved.peer_type == "saved_messages"
     assert "me" in saved.aliases
 
-    # Channel uses Telethon official utils.get_peer_id (-100 prefix via PeerChannel)
     ch = Channel(id=4430877014, title="Movies", photo=None, date=datetime.now(timezone.utc))
     ch_marked = tg_utils.get_peer_id(PeerChannel(4430877014))
     assert ch_marked == -1004430877014
 
-    # Cold cache test: entity missing locally until get_dialogs warms registry!
     client.dialogs = [SimpleNamespace(id=ch_marked, entity=ch)]
-    # Make get_entity succeed AFTER dialogs warm-up
     orig_get_entity = client.get_entity
 
     async def get_ent_after_warm(peer):
@@ -214,7 +209,6 @@ async def test_phase1_peer_identity_official_utils_and_collisions(tmp_path):
     assert cold_res.canonical_peer_id == str(ch_marked)
     assert cold_res.peer_type == "channel"
 
-    # Numeric collision between PeerUser(777888) and PeerChannel(777888):
     reg.register_marked_peer(tenant_id="t1", account_id=5550001, marked_id=tg_utils.get_peer_id(PeerUser(777888)))
     reg.register_marked_peer(tenant_id="t1", account_id=5550001, marked_id=tg_utils.get_peer_id(PeerChannel(777888)))
     reg.register_marked_peer(tenant_id="t1", account_id=5550001, marked_id=tg_utils.get_peer_id(PeerChat(777888)))
@@ -225,12 +219,10 @@ async def test_phase1_peer_identity_official_utils_and_collisions(tmp_path):
     with pytest.raises(AmbiguousPeerIdError):
         await resolver.resolve_peer(client, "-777888", tenant_id="t1")
 
-    # HTTP route must reject ambiguous numeric ID with HTTP 400 instead of guessing!
     client.entities_by_id[tg_utils.get_peer_id(PeerChannel(777888))] = Channel(
         id=777888, title="Col", photo=None, date=datetime.now(timezone.utc)
     )
     client.entities_by_id[tg_utils.get_peer_id(PeerUser(777888))] = User(id=777888, first_name="U")
-    # Sync reg with shared global peer_registry used by HTTP route
     peer_registry.register_marked_peer(tenant_id="default", account_id=5550001, marked_id=777888)
     peer_registry.register_marked_peer(tenant_id="default", account_id=5550001, marked_id=-1000000777888)
     try:
@@ -238,7 +230,6 @@ async def test_phase1_peer_identity_official_utils_and_collisions(tmp_path):
             with patch("app.telegram_client.TelegramClientManager.get_client", AsyncMock(return_value=client)):
                 bad = await http.get("/api/chats/777888/messages")
                 assert bad.status_code == 400
-                # Explicit canonical marked channel ID resolves unambiguously!
                 good = await http.get(f"/api/chats/{tg_utils.get_peer_id(PeerChannel(777888))}/messages")
                 assert good.status_code == 200
                 assert good.json()["canonical_peer_id"] == str(tg_utils.get_peer_id(PeerChannel(777888)))
@@ -256,7 +247,6 @@ async def test_phase1_migration_on_real_backup_copy_idempotency_and_rollback(tmp
     work_db = tmp_path / "history.db"
     shutil.copy2(real_bkp / "history.db", work_db)
 
-    # 1. Interrupted migration rolls back completely without corrupting original DB
     with pytest.raises(RuntimeError):
         migrate_cinema_cache(
             work_db,
@@ -269,7 +259,6 @@ async def test_phase1_migration_on_real_backup_copy_idempotency_and_rollback(tmp
     assert conn.execute("SELECT COUNT(*) FROM cinema_videos_cache").fetchone()[0] == 255
     conn.close()
 
-    # 2. Full transactional union migration
     rep1 = migrate_cinema_cache(
         work_db,
         account_id=6161427514,
@@ -279,7 +268,7 @@ async def test_phase1_migration_on_real_backup_copy_idempotency_and_rollback(tmp
     assert rep1.rows_before == 255
     assert rep1.rows_after < rep1.rows_before
     assert rep1.saved_messages_merged_rows == 4
-    assert rep1.saved_messages_union_videos == 330  # Union > 308 and > 288
+    assert rep1.saved_messages_union_videos == 330
     assert rep1.junk_rows_removed >= 2
 
     conn = sqlite3.connect(str(work_db))
@@ -290,7 +279,6 @@ async def test_phase1_migration_on_real_backup_copy_idempotency_and_rollback(tmp
     assert conn.execute("SELECT COUNT(*) FROM cinema_videos_cache WHERE chat_id='me'").fetchone()[0] == 0
     conn.close()
 
-    # 3. Re-running migration is strictly idempotent no-op
     rep2 = migrate_cinema_cache(
         work_db,
         account_id=6161427514,
@@ -300,13 +288,13 @@ async def test_phase1_migration_on_real_backup_copy_idempotency_and_rollback(tmp
     assert rep2.idempotent_noop is True
     assert rep2.rows_after == rep1.rows_after
 
-    # 4. Rollback restores exact pre-migration state
     rollback_from_backup(work_db, Path(rep1.backup_path))
     conn = sqlite3.connect(str(work_db))
     assert conn.execute("SELECT COUNT(*) FROM cinema_videos_cache").fetchone()[0] == 255
     conn.close()
 
 
+# keep sync retries deterministic and isolated from cinema catalog rows
 @pytest.mark.asyncio
 async def test_phase2_coordinator_ordering_retry_dedup_download_skip_and_cinema_isolation(tmp_path, monkeypatch):
     """Tests startup handler ordering, single-flight catch_up + FloodWait retry, download-only exclusion,
@@ -322,11 +310,9 @@ async def test_phase2_coordinator_ordering_retry_dedup_download_skip_and_cinema_
     async def fake_emit(ev_name, data, user_id=None):
         emitted.append((ev_name, data, user_id))
 
-    # Primary client with transient Failure -> FloodWait(1) -> Success in catch_up
     primary = _FakeTelethonClient(self_user_id=1001)
     primary.catch_up_side_effects = [RuntimeError("Transient DC reset"), FloodWaitError(request=None, capture=1), None]
 
-    # Download-only client MUST NOT attach update receivers
     dl_client = _FakeTelethonClient(self_user_id=1002)
     dl_client._download_only = True
     assert coord.attach_to_client(dl_client) is None
@@ -336,11 +322,9 @@ async def test_phase2_coordinator_ordering_retry_dedup_download_skip_and_cinema_
          patch("app.services.cinema_catalog.cinema_catalog.process_incoming_video_message", side_effect=RuntimeError("Cinema DB failed")):
         sess = coord.attach_to_client(primary, account_id=1001, trigger_catch_up=False)
         assert sess is not None
-        # Idempotent re-attach does not duplicate Telethon handlers
         coord.attach_to_client(primary, account_id=1001, trigger_catch_up=False)
-        assert len(primary.handlers) == 4  # NewMessage, MessageEdited, MessageDeleted, MessageRead
+        assert len(primary.handlers) == 4
 
-        # Concurrent single-flight catch_up triggers collapse into 1 active run despite retries
         r1, r2 = await asyncio.gather(
             sess.run_catch_up_single_flight(reason="t1", max_retries=3, base_backoff=0.05),
             sess.run_catch_up_single_flight(reason="t2", max_retries=3, base_backoff=0.05),
@@ -352,7 +336,6 @@ async def test_phase2_coordinator_ordering_retry_dedup_download_skip_and_cinema_
             i for i, x in enumerate(primary.events_timeline) if x.startswith("register:")
         )
 
-        # Attach an active secondary session under the same account scope (with update flag)
         secondary = _FakeTelethonClient(self_user_id=1001)
         secondary._is_secondary_client = True
         secondary._enable_sync_updates = True
@@ -361,21 +344,17 @@ async def test_phase2_coordinator_ordering_retry_dedup_download_skip_and_cinema_
         ch_peer = PeerChannel(888999)
         ch_marked = str(tg_utils.get_peer_id(ch_peer))
 
-        # Incoming message arrives from primary AND secondary -> deduplicated & unread incremented by 1 ONLY!
         msg_v = _mk_msg(501, "Release Ep1.mkv", out=False, peer=ch_peer, video=True)
         ev_new = SimpleNamespace(message=msg_v, chat=Channel(id=888999, title="Ch", photo=None, date=datetime.now(timezone.utc)))
         await primary.emit(events.NewMessage, ev_new)
         await secondary.emit(events.NewMessage, ev_new)
 
-        # Outgoing message MUST NOT increment unread_count
         msg_out = _mk_msg(502, "Thanks!", out=True, peer=ch_peer)
         await primary.emit(events.NewMessage, SimpleNamespace(message=msg_out, chat=ev_new.chat))
 
-        # Edit message MUST NOT increment unread_count
         msg_edit = _mk_msg(501, "Release Ep1 Fixed.mkv", out=False, peer=ch_peer, edited=True)
         await primary.emit(events.MessageEdited, SimpleNamespace(message=msg_edit, chat=ev_new.chat))
 
-        # Allow isolated failing Cinema background task to surface & settle cleanly without blocking chat
         await asyncio.sleep(0.05)
 
         wm = await journal.get_watermarks("default", "1001", ch_marked)
@@ -384,16 +363,14 @@ async def test_phase2_coordinator_ordering_retry_dedup_download_skip_and_cinema_
         assert sess.metrics["dedup_suppressed"] >= 1
         assert sess.metrics["cinema_isolated_errors"] >= 1
 
-        # Verify emitted v2 events (chat:message_new, chats:dialog_delta, chat:message_edited — NO full dialog list!)
         ev_names = [n for n, _, _ in emitted]
-        assert ev_names.count("chat:message_new") == 2  # 501 once + 502 once
+        assert ev_names.count("chat:message_new") == 2
         assert ev_names.count("chat:message_edited") == 1
         assert "chats:dialog_updated" not in ev_names
         domain_events = [(n, p, c) for n, p, c in emitted if n.startswith(("chat:", "chats:"))]
         assert len(domain_events) >= 4
         assert all(p.get("version") == 2 and p.get("canonical_peer_id") == ch_marked for _, p, _ in domain_events)
 
-        # Test incomplete UpdateDeleteMessages lacking chat_id attributes private peer via index!
         dm_peer = PeerUser(4242)
         dm_msg = _mk_msg(777, "Private secret", out=False, peer=dm_peer)
         await primary.emit(events.NewMessage, SimpleNamespace(message=dm_msg, chat=User(id=4242, first_name="Bob")))
@@ -404,20 +381,19 @@ async def test_phase2_coordinator_ordering_retry_dedup_download_skip_and_cinema_
         assert del_events[0]["canonical_peer_id"] == "4242"
         assert del_events[0]["deleted_ids"] == [777]
 
-        # Test network restoration triggers single-flight catch_up + sync:recovery_completed
         before_cu = primary.catch_up_calls
         restored = await coord.on_network_restored()
         assert restored == 1
         assert primary.catch_up_calls == before_cu + 1
         assert any(n == "sync:recovery_completed" for n, _, _ in emitted)
 
-        # Clean detach & logout cleanup removes handlers and clears account state
         await coord.detach_client(primary, clear_scope_state=True)
         await coord.detach_client(secondary, clear_scope_state=True)
         assert len(primary.handlers) == 0
         await coord.stop()
 
 
+# ensure burst pagination and expired journal rows never leak across tenants
 @pytest.mark.asyncio
 async def test_phase3_and_4_journal_replay_expiry_burst_pagination_and_tenant_isolation(tmp_path, monkeypatch):
     """Tests bounded journal replay, restart survival, cursor expiry, multi-page bursts, boundary separation,
@@ -427,7 +403,6 @@ async def test_phase3_and_4_journal_replay_expiry_burst_pagination_and_tenant_is
     monkeypatch.setattr("app.services.sync_journal.sync_journal", j)
     monkeypatch.setattr("app.routes.chats.sync_journal", j)
 
-    # Multi-tenant isolation across journal events
     u1 = str(uuid.uuid4())
     u2 = str(uuid.uuid4())
     for i in range(1, 9):
@@ -446,13 +421,11 @@ async def test_phase3_and_4_journal_replay_expiry_burst_pagination_and_tenant_is
         payload={"chat_id": "-100999", "message": {"id": 99}},
     )
 
-    # Simulate backend restart by opening fresh SyncJournal over the SAME DB
     j_restarted = SyncJournal(max_events_per_scope=5, ttl_seconds=3600)
     expired = await j_restarted.replay_since(tenant_id=u1, account_id="acctA", since_seq=1)
     assert expired["reconcile_required"] is True
     assert expired["reason"] == "cursor_expired"
 
-    # Valid recent cursor returns retained events ONLY for u1, zero cross-tenant leakage of u2!
     ahead = await j_restarted.replay_since(tenant_id=u1, account_id="acctA", since_seq=9999)
     assert ahead["reconcile_required"] is True
     assert ahead["reason"] == "cursor_ahead_of_server"
@@ -462,17 +435,14 @@ async def test_phase3_and_4_journal_replay_expiry_burst_pagination_and_tenant_is
     assert [ev["message"]["id"] for ev in valid["events"]] == [4, 5, 6, 7, 8]
     assert all(ev["tenant_id"] == u1 for ev in valid["events"])
 
-    # Verify u2 cannot read u1's journal events even if guessing account_id="acctA"
     cross = await j_restarted.replay_since(tenant_id=u2, account_id="acctA", since_seq=0)
     assert len(cross["events"]) == 0
 
-    # Test forward incremental HTTP pagination with 135-message burst across limit=50 pages
     client = _FakeTelethonClient(self_user_id=7001, tenant_user_id=u1)
     ch = Channel(id=333444, title="BurstChannel", photo=None, date=datetime.now(timezone.utc))
     ch_marked = tg_utils.get_peer_id(PeerChannel(333444))
     client.entities_by_id[ch_marked] = ch
 
-    # Burst messages IDs 101..235 (with message 155 deleted in Telegram, message 160 edited)
     peer_ch = PeerChannel(333444)
     client.messages_by_peer[ch_marked] = [
         _mk_msg(i, f"edited_{i}" if i == 160 else f"msg_{i}", peer=peer_ch, edited=(i == 160))
@@ -480,7 +450,6 @@ async def test_phase3_and_4_journal_replay_expiry_burst_pagination_and_tenant_is
         if i != 155
     ]
 
-    # Simulate newer WS push #235 already bumping highest_observed_id BEFORE HTTP reconciles from 100
     await j.update_watermarks(tenant_id=u1, account_id="7001", canonical_peer_id=str(ch_marked), observed_id=235)
 
     req_principal = Principal(user_id=uuid.UUID(u1), role="user", display_name="User1")
@@ -492,7 +461,6 @@ async def test_phase3_and_4_journal_replay_expiry_burst_pagination_and_tenant_is
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as http:
         with patch("app.routes.chats._resolve_chat_client", AsyncMock(return_value=client)), \
              patch("app.auth.is_authenticated", return_value=True):
-            # Single-page forward from min_id=100 (limit=50): MUST NOT advance reconciled_boundary_id to 235!
             page1 = await http.get(f"/api/chats/{ch_marked}/messages?min_id=100&limit=50&direction=forward")
             assert page1.status_code == 200
             p1_data = page1.json()
@@ -504,16 +472,14 @@ async def test_phase3_and_4_journal_replay_expiry_burst_pagination_and_tenant_is
             assert p1_data["sync_meta"]["next_cursor"] == 150
             assert p1_data["sync_meta"]["has_more_forward"] is True
 
-            # Multi-page burst forward from next_cursor=150 with fetch_all=true recovers all 84 remaining IDs
             rest = await http.get(f"/api/chats/{ch_marked}/messages?min_id=150&limit=50&direction=forward&fetch_all=true")
             assert rest.status_code == 200
             r_data = rest.json()
-            assert r_data["count"] == 84  # 151..235 excluding deleted 155
+            assert r_data["count"] == 84
             assert r_data["messages"][0]["id"] == 151
             assert r_data["messages"][-1]["id"] == 235
             assert r_data["sync_meta"]["reconciled_boundary_id"] == 235
 
-            # Reconcile endpoint detects deleted #155 when client sends known_ids=[154,155,156,160] + refreshes edit #160!
             rec = await http.post(
                 f"/api/chats/{ch_marked}/reconcile",
                 json={"min_id": 230, "known_ids": [154, 155, 156, 160, 234], "window_size": 100},
@@ -625,7 +591,6 @@ async def test_phase7_socket_and_http_security_isolation(tmp_path, monkeypatch):
         payload={"version": 2, "chat_id": "-1009001001001", "message": {"id": 11, "text": "u2_secret"}},
     )
 
-    # 1. Forged sync_resume trying to spoof tenant_id / user_id / room MUST be ignored; server binds strictly to sess["user_id"].
     with patch.object(sh.sio, "get_session", new=AsyncMock(return_value={"user_id": u2, "role": "user"})), \
          patch.object(sh.sio, "emit", new=AsyncMock()) as mock_emit:
         replay = await sh.sync_resume(
@@ -637,7 +602,6 @@ async def test_phase7_socket_and_http_security_isolation(tmp_path, monkeypatch):
         assert replay["events"][0]["message"]["text"] == "u2_secret"
         mock_emit.assert_awaited_once_with("sync:replay_batch", replay, room="sid_u2")
 
-    # 2. Unauthenticated socket calling sync_resume MUST be rejected cleanly.
     with patch.object(sh.sio, "get_session", new=AsyncMock(return_value=None)), \
          patch.object(sh.sio, "emit", new=AsyncMock()) as mock_emit:
         unauth_res = await sh.sync_resume("sid_anon", {"since_seq": 0, "tenant_id": u1})
@@ -645,7 +609,6 @@ async def test_phase7_socket_and_http_security_isolation(tmp_path, monkeypatch):
         assert unauth_res["events"] == []
         mock_emit.assert_not_called()
 
-    # 3. HTTP /api/sync/replay rejects unauthorized non-loopback caller + HTTP 400 on AmbiguousPeerIdError.
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as http:
         r_unauth = await http.get(
             "/api/sync/replay?since_seq=0&account_id=acct1",
@@ -710,7 +673,6 @@ async def test_phase7_account_replacement_suspend_resume_and_optimistic_race(tmp
         assert sess1 is not None
         await sess1.run_catch_up_single_flight(reason="startup")
 
-        # Simultaneous optimistic local outgoing send + live MTProto NewMessage echo for the same msg ID #501
         out_msg = _mk_msg(501, "Hello race!", out=True, peer=peer_ch)
         await sess1.notify_local_outgoing(
             canon_cid=str(ch_marked),
@@ -722,18 +684,16 @@ async def test_phase7_account_replacement_suspend_resume_and_optimistic_race(tmp
         await c_acct1.emit(events.NewMessage, ev_live)
 
         msg_new_events = [e for e in emitted if e[0] == "chat:message_new"]
-        assert len(msg_new_events) == 1  # Live echo suppressed after local optimistic ack
+        assert len(msg_new_events) == 1
         assert msg_new_events[0][1]["is_outgoing"] is True
         wm1 = await j.get_watermarks(tenant, "1001", str(ch_marked))
         assert wm1["unread_count"] == 0
 
-        # Account replacement with clear_scope_state=True tears down handlers + journal for acct1 cleanly
         await coord.detach_client(c_acct1, clear_scope_state=True)
         assert len(c_acct1.handlers) == 0
         acct1_replay = await j.replay_since(tenant_id=tenant, account_id="1001", since_seq=0)
         assert len(acct1_replay["events"]) == 0
 
-        # Attach replacement account acct2 + simulate suspend/resume triggering network restoration catch_up
         sess2 = coord.attach_to_client(c_acct2, tenant_id=tenant, account_id=1002, trigger_catch_up=False)
         assert sess2 is not sess1
         await sess2.run_catch_up_single_flight(reason="startup")

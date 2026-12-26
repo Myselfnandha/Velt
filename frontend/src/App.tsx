@@ -8,7 +8,8 @@ import { DeviceAuthGateModal } from '@/components/DeviceAuthGateModal';
 import { ToastContainer } from '@/components/ToastContainer';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { ErrorStateBanner } from '@/components/ErrorStateBanner';
-import { Loader2, ShieldCheck } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Loader2, ShieldCheck, Lock, QrCode, WifiOff, RefreshCw } from 'lucide-react';
 import { api } from '@/services/api';
 
 const ManagementDashboardView = React.lazy(() =>
@@ -16,6 +17,7 @@ const ManagementDashboardView = React.lazy(() =>
 );
 const CinemaView = React.lazy(() => import('@/views/CinemaView').then((m) => ({ default: m.CinemaView })));
 const SettingsView = React.lazy(() => import('@/views/SettingsView').then((m) => ({ default: m.SettingsView })));
+const ReleasesView = React.lazy(() => import('@/views/ReleasesView').then((m) => ({ default: m.ReleasesView })));
 
 const ViewLoadingFallback: React.FC = () => (
   <div
@@ -48,20 +50,29 @@ const MainLayout: React.FC = () => {
     refreshV3User,
     isAuthLoading,
     authError,
+    isBackendConnected,
+    setIsBackendConnected,
   } = useApp();
   const [isDeviceGateOpen, setIsDeviceGateOpen] = useState(false);
   const [bootProgress, setBootProgress] = useState(18);
   const firstLaunchPromptedRef = React.useRef(false);
+  const reloginPromptedRef = React.useRef(false);
   const hasWorkspaceAccess = isLocalNoAuth;
 
   useEffect(() => {
+    // prompt login once on fresh local launch or expired session without spamming on re-renders
     if (hasWorkspaceAccess && authStatus && !authStatus.authenticated && !firstLaunchPromptedRef.current) {
       firstLaunchPromptedRef.current = true;
       setAuthModalOpen(true);
     }
-  }, [hasWorkspaceAccess, authStatus, setAuthModalOpen]);
+    if (!isLocalNoAuth && authStatus && !authStatus.authenticated && authStatus.relogin_required && !reloginPromptedRef.current) {
+      reloginPromptedRef.current = true;
+      setAuthModalOpen(true);
+    }
+  }, [hasWorkspaceAccess, isLocalNoAuth, authStatus, setAuthModalOpen]);
 
   useEffect(() => {
+    // creep up to 92% so the bar feels alive while waiting for backend boot
     if (!isAuthLoading) return;
     const timer = window.setInterval(() => {
       setBootProgress((prev) => {
@@ -86,7 +97,6 @@ const MainLayout: React.FC = () => {
           setIsDeviceGateOpen(true);
         }
       } catch {
-        // Wait for auth listener if 401
       }
     };
     checkDeviceAuth();
@@ -220,17 +230,62 @@ const MainLayout: React.FC = () => {
                     <ManagementDashboardView />
                   </div>
                 )}
-                {activeTab === 'cinema' && <CinemaView />}
+                {activeTab === 'cinema' && authStatus?.authenticated && (
+                  <CinemaView />
+                )}
+                {activeTab === 'cinema' && !authStatus?.authenticated && !isAuthLoading && (
+                  <div className="flex-1 min-h-0 h-full flex flex-col items-center justify-center p-8">
+                    <div className="flex flex-col items-center justify-center gap-3 text-center">
+                      <Lock className="w-10 h-10 text-muted-foreground" />
+                      <h3 className="text-sm font-medium text-foreground">Telegram login required</h3>
+                      <p className="text-xs text-muted-foreground max-w-xs">
+                        Sign in to Telegram to view your media library. Cached content is hidden until you authenticate.
+                      </p>
+                      <Button
+                        variant="default"
+                        size="sm"
+                        onClick={() => setAuthModalOpen(true)}
+                        className="cursor-pointer gap-1.5"
+                      >
+                        <QrCode className="w-4 h-4" />
+                        Connect Telegram
+                      </Button>
+                    </div>
+                  </div>
+                )}
                 {activeTab === 'settings' && (
                   <div className="flex-1 min-h-0 overflow-y-auto cinema-scroll-smooth scrollbar-thin">
                     <SettingsView />
                   </div>
                 )}
+                {activeTab === 'releases' && <ReleasesView />}
               </Suspense>
             </ErrorBoundary>
           )}
         </main>
       </div>
+
+      {!isBackendConnected && !isAuthLoading && (
+        <div className="fixed inset-0 z-[100] bg-background flex flex-col items-center justify-center p-6 text-center backdrop-blur-sm">
+          <div className="w-full max-w-md space-y-4 animate-in fade-in">
+            <div className="w-14 h-14 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-center text-rose-500 shadow-lg shadow-rose-500/5">
+              <WifiOff className="w-7 h-7" />
+            </div>
+            <h2 className="text-xl font-bold tracking-tight">Backend Disconnected</h2>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              TPot.G backend is unreachable. Cached data is hidden until the connection is restored.
+            </p>
+            <button
+              type="button"
+              onClick={() => void api.getAuthStatus().then(() => setIsBackendConnected(true)).catch(() => setIsBackendConnected(false))}
+              className="mt-2 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold shadow-md hover:opacity-95 transition-opacity cursor-pointer"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>Reconnect</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       <AuthModal />
       <DeviceAuthGateModal

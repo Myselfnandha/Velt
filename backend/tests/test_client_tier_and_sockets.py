@@ -33,6 +33,7 @@ def test_standard_tier_4_5mbs_and_dual_9mbs():
     assert gov._max_rate > gov.current_rate_limit_mbs
 
 
+# tier limit updates should apply cleanly as secondary sockets come and go
 @pytest.mark.asyncio
 async def test_sync_tier_limits_lifecycle():
     orig_client = TelegramClientManager._client

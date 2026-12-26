@@ -1,0 +1,39 @@
+{
+  "commit": "1fcef4b2df169dae46b15e7eabbf61e7ebbef4c6",
+  "date": "2026-12-25",
+  "device": {
+    "type": "emulator",
+    "serial": "emulator-5554",
+    "model": "sdk_google_atv64_x86_64",
+    "android_api": 36,
+    "android_release": "16",
+    "abi": "x86_64",
+    "resolution": "1920x1080",
+    "density_dpi": 320
+  },
+  "app_version": "16.6.0 (versionCode 160600)",
+  "measured": {
+    "cold_launch_ms": 759,
+    "cold_launch_pss_kb": 73104,
+    "active_logged_in_pss_kb": 160432,
+    "active_logged_in_rss_kb": 316408,
+    "active_logged_in_native_heap_kb": 83280,
+    "active_logged_in_dalvik_heap_kb": 9580,
+    "active_views": 19,
+    "active_activities": 1,
+    "rust_lib_arm64_mb": 3.5,
+    "rust_lib_x86_64_mb": 4.1,
+    "universal_apk_mb": 67
+  },
+  "not_measured": [
+    "warm_startup_ms",
+    "dpad_visual_response_ms",
+    "cached_first_frame_ms",
+    "uncached_first_frame_ms",
+    "cached_seek_ms",
+    "uncached_seek_ms",
+    "frame_drop_rate_percent",
+    "physical_tv_xiaomi_redmi_mediatek",
+    "long_duration_endurance_soak"
+  ]
+}

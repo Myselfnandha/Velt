@@ -63,7 +63,6 @@ export const ChatRichMedia: React.FC<ChatRichMediaProps> = ({
 
   return (
     <>
-      {/* Video / Round Video Note Attachment */}
       {media?.type === 'video' && (
         <div className="rounded-lg overflow-hidden border border-border/60 bg-zinc-950/90 space-y-1">
           <button
@@ -143,7 +142,6 @@ export const ChatRichMedia: React.FC<ChatRichMediaProps> = ({
         </div>
       )}
 
-      {/* GIF / Animation */}
       {media?.type === 'gif' && (
         <div className="relative rounded-lg overflow-hidden border border-border/50 bg-zinc-950">
           <video
@@ -161,7 +159,6 @@ export const ChatRichMedia: React.FC<ChatRichMediaProps> = ({
         </div>
       )}
 
-      {/* Sticker */}
       {media?.type === 'sticker' && (
         <div className="flex items-center justify-center p-1">
           {media.is_video ? (
@@ -188,7 +185,6 @@ export const ChatRichMedia: React.FC<ChatRichMediaProps> = ({
         </div>
       )}
 
-      {/* Photo */}
       {media?.type === 'photo' && (
         <button
           type="button"
@@ -204,7 +200,6 @@ export const ChatRichMedia: React.FC<ChatRichMediaProps> = ({
         </button>
       )}
 
-      {/* Voice Note & Audio Track */}
       {(media?.type === 'voice' || media?.type === 'audio') && (
         <div className="p-2 rounded-lg bg-muted/40 border border-border/50 space-y-1.5">
           <div className="flex items-center justify-between gap-2 text-[10px]">
@@ -238,7 +233,6 @@ export const ChatRichMedia: React.FC<ChatRichMediaProps> = ({
         </div>
       )}
 
-      {/* Poll */}
       {media?.type === 'poll' && (
         <div className="p-2 rounded-lg bg-muted/35 border border-border/60 space-y-1.5">
           <div className="flex items-start gap-1.5">
@@ -286,7 +280,6 @@ export const ChatRichMedia: React.FC<ChatRichMediaProps> = ({
         </div>
       )}
 
-      {/* Webpage Link Preview */}
       {media?.type === 'webpage' && (() => {
         const safeWebUrl = normalizeHref(media.url, { allowBareDomain: true });
         const content = (
@@ -324,7 +317,6 @@ export const ChatRichMedia: React.FC<ChatRichMediaProps> = ({
         );
       })()}
 
-      {/* Document Attachment */}
       {media?.type === 'document' && (
         <div className="flex items-center justify-between gap-1.5 p-1.5 rounded-lg bg-muted/40 border border-border/50">
           <div className="flex items-center gap-1.5 min-w-0">
@@ -360,7 +352,6 @@ export const ChatRichMedia: React.FC<ChatRichMediaProps> = ({
         </div>
       )}
 
-      {/* Inline Bot Keyboard */}
       {msg.buttons && msg.buttons.length > 0 && (
         <div className="space-y-1 pt-0.5">
           {msg.buttons.map((row, rIdx) => (

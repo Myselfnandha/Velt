@@ -1,0 +1,7 @@
+# Keep runtime screenshots and logs outside version control
+screenshots/
+sanitized-logs/
+*.png
+*.jpg
+*.log
+*.txt

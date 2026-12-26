@@ -1,7 +1,7 @@
 @echo off
-title Velt - Windows EXE Builder
+title TPot.G - Windows EXE Builder
 echo ===================================================
-echo   Velt - Standalone Windows Builder
+echo   TPot.G - Standalone Windows Builder
 echo ===================================================
 
 cd /d "%~dp0\..\.."

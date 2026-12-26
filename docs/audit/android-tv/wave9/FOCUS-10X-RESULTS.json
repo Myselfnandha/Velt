@@ -1,0 +1,165 @@
+{
+  "expected_bounds": "[69,281][422,569]",
+  "results": [
+    {
+      "iter": 1,
+      "after_ok": {
+        "focused_nodes": 1,
+        "focused_bounds": "[787,713][932,779]",
+        "hero_open": true,
+        "empty_flash": false
+      },
+      "after_close": {
+        "focused_nodes": 1,
+        "focused_bounds": "[69,281][422,569]",
+        "hero_open": false,
+        "empty_flash": false
+      },
+      "pass": true
+    },
+    {
+      "iter": 2,
+      "after_ok": {
+        "focused_nodes": 1,
+        "focused_bounds": "[787,713][932,779]",
+        "hero_open": true,
+        "empty_flash": false
+      },
+      "after_close": {
+        "focused_nodes": 1,
+        "focused_bounds": "[69,281][422,569]",
+        "hero_open": false,
+        "empty_flash": false
+      },
+      "pass": true
+    },
+    {
+      "iter": 3,
+      "after_ok": {
+        "focused_nodes": 1,
+        "focused_bounds": "[787,713][932,779]",
+        "hero_open": true,
+        "empty_flash": false
+      },
+      "after_close": {
+        "focused_nodes": 1,
+        "focused_bounds": "[69,281][422,569]",
+        "hero_open": false,
+        "empty_flash": false
+      },
+      "pass": true
+    },
+    {
+      "iter": 4,
+      "after_ok": {
+        "focused_nodes": 1,
+        "focused_bounds": "[787,713][932,779]",
+        "hero_open": true,
+        "empty_flash": false
+      },
+      "after_close": {
+        "focused_nodes": 1,
+        "focused_bounds": "[69,281][422,569]",
+        "hero_open": false,
+        "empty_flash": false
+      },
+      "pass": true
+    },
+    {
+      "iter": 5,
+      "after_ok": {
+        "focused_nodes": 1,
+        "focused_bounds": "[787,713][932,779]",
+        "hero_open": true,
+        "empty_flash": false
+      },
+      "after_close": {
+        "focused_nodes": 1,
+        "focused_bounds": "[69,281][422,569]",
+        "hero_open": false,
+        "empty_flash": false
+      },
+      "pass": true
+    },
+    {
+      "iter": 6,
+      "after_ok": {
+        "focused_nodes": 1,
+        "focused_bounds": "[787,713][932,779]",
+        "hero_open": true,
+        "empty_flash": false
+      },
+      "after_close": {
+        "focused_nodes": 1,
+        "focused_bounds": "[69,281][422,569]",
+        "hero_open": false,
+        "empty_flash": false
+      },
+      "pass": true
+    },
+    {
+      "iter": 7,
+      "after_ok": {
+        "focused_nodes": 1,
+        "focused_bounds": "[787,713][932,779]",
+        "hero_open": true,
+        "empty_flash": false
+      },
+      "after_close": {
+        "focused_nodes": 1,
+        "focused_bounds": "[69,281][422,569]",
+        "hero_open": false,
+        "empty_flash": false
+      },
+      "pass": true
+    },
+    {
+      "iter": 8,
+      "after_ok": {
+        "focused_nodes": 1,
+        "focused_bounds": "[787,713][932,779]",
+        "hero_open": true,
+        "empty_flash": false
+      },
+      "after_close": {
+        "focused_nodes": 1,
+        "focused_bounds": "[69,281][422,569]",
+        "hero_open": false,
+        "empty_flash": false
+      },
+      "pass": true
+    },
+    {
+      "iter": 9,
+      "after_ok": {
+        "focused_nodes": 1,
+        "focused_bounds": "[787,713][932,779]",
+        "hero_open": true,
+        "empty_flash": false
+      },
+      "after_close": {
+        "focused_nodes": 1,
+        "focused_bounds": "[69,281][422,569]",
+        "hero_open": false,
+        "empty_flash": false
+      },
+      "pass": true
+    },
+    {
+      "iter": 10,
+      "after_ok": {
+        "focused_nodes": 1,
+        "focused_bounds": "[787,713][932,779]",
+        "hero_open": true,
+        "empty_flash": false
+      },
+      "after_close": {
+        "focused_nodes": 1,
+        "focused_bounds": "[69,281][422,569]",
+        "hero_open": false,
+        "empty_flash": false
+      },
+      "pass": true
+    }
+  ]
+}

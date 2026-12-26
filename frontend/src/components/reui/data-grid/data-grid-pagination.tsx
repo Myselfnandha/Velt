@@ -1,6 +1,5 @@
 "use client"
 
-// Opted out of React Compiler with the rest of the grid (see data-grid.tsx).
 "use no memo"
 
 import type { JSX, ReactNode } from "react"
@@ -64,15 +63,9 @@ function getDataGridPaginationItems(
   pageCount: number,
   limit: number
 ): DataGridPaginationItem[] {
-  // Pages flanking the current one, per side. The run is rebuilt from it so
-  // the count is always odd: an even `limit` would make the head and tail
-  // rows one slot wider than the middle, and the footer would twitch as the
-  // user pages through.
   const sibling = Math.max(0, Math.floor(((Math.floor(limit) || 3) - 3) / 2))
   const pages = sibling * 2 + 3
 
-  // Two ellipses cost the width of two pages, so below this there is nothing
-  // to gain by hiding any.
   if (pageCount <= pages + 2) {
     return Array.from({ length: pageCount }, (_, index) => ({
       type: "page" as const,
@@ -156,8 +149,6 @@ function DataGridPagination(props: DataGridPaginationProps): JSX.Element {
   const to = Math.min((pageIndex + 1) * pageSize, recordCount)
   const pageCount = table.getPageCount()
 
-  // A supplied `info` keeps its placeholder-template contract; the default
-  // routes through the i18n label function, where word order is free.
   const paginationInfo = mergedProps.info
     ? mergedProps.info
         .replaceAll("{from}", from.toString())
@@ -194,10 +185,6 @@ function DataGridPagination(props: DataGridPaginationProps): JSX.Element {
                 table.setPageSize(newPageSize)
               }}
             >
-              {/* w-fit with a min, never a fixed width: a fixed w-16 clipped
-                  the value "100" by 1px at nova's paddings, while fit-content
-                  grows the trigger for 3-digit sizes and the min keeps the
-                  1-2 digit ones from collapsing narrower than 64px. */}
               <SelectTrigger
                 aria-label={mergedProps.rowsPerPageLabel}
                 className="w-fit min-w-16"
@@ -271,9 +258,6 @@ function DataGridPagination(props: DataGridPaginationProps): JSX.Element {
                       {item.index + 1}
                     </Button>
                   ) : (
-                    /* Clickable, unlike the shadcn PaginationEllipsis, which is
-                       an aria-hidden span. This one MOVES the user, so it needs
-                       a name saying where. */
                     <Button
                       key={`ellipsis-${item.direction}`}
                       size="icon-sm"

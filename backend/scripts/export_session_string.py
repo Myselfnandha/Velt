@@ -7,7 +7,6 @@ to keep your Telegram session alive permanently on ephemeral cloud containers.
 import sys
 from pathlib import Path
 
-# Resolve sessions directory
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 SESSION_DIR = BACKEND_DIR / "sessions"
 SESSION_NAME = "tg_suite_user_session"

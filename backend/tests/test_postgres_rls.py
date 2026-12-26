@@ -23,7 +23,6 @@ async def test_tenant_context_sqlite_safe_fallback():
     
     async with async_session() as session:
         random_user = uuid.uuid4()
-        # Should not raise exception on SQLite
         await set_tenant_context(session, str(random_user))
 
     await test_engine.dispose()
@@ -43,7 +42,6 @@ async def test_postgres_rls_ddl_and_tenant_session_sql():
     assert "ENABLE ROW LEVEL SECURITY" in rls_ddl
     assert "app.current_user_id" in rls_ddl
 
-    # If a real PostgreSQL test database URL is provided, run live RLS test
     pg_test_url = os.getenv("POSTGRES_TEST_DATABASE_URL", "").strip()
     if pg_test_url:
         pg_engine = create_async_engine(pg_test_url, echo=False)
@@ -59,20 +57,16 @@ async def test_postgres_rls_ddl_and_tenant_session_sql():
 def test_normalize_database_url_neon_tls():
     from app.db.session import normalize_database_url
 
-    # 1. Standard Neon format with sslmode=require
     neon_url = "postgres://user:pass@ep-cool-flower-123.ap-southeast-1.aws.neon.tech/neondb?sslmode=require"
     normalized = normalize_database_url(neon_url)
     assert normalized == "postgresql+asyncpg://user:pass@ep-cool-flower-123.ap-southeast-1.aws.neon.tech/neondb?ssl=require"
 
-    # 2. postgresql:// prefix
     neon_url_2 = "postgresql://user:pass@ep-cool-flower-123.ap-southeast-1.aws.neon.tech/neondb?sslmode=require"
     assert normalize_database_url(neon_url_2) == "postgresql+asyncpg://user:pass@ep-cool-flower-123.ap-southeast-1.aws.neon.tech/neondb?ssl=require"
 
-    # 3. SQLite untouched
     sqlite_url = "sqlite+aiosqlite:///path/to/test.db"
     assert normalize_database_url(sqlite_url) == sqlite_url
 
-    # 4. Neon URL with channel_binding and endpoint (which trigger asyncpg TypeError if unstripped)
     neon_url_cb = "postgresql://user:pass@ep-cool-flower-123.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=disable&endpoint=ep-cool-flower-123"
     assert normalize_database_url(neon_url_cb) == "postgresql+asyncpg://user:pass@ep-cool-flower-123.ap-southeast-1.aws.neon.tech/neondb?ssl=require"
 

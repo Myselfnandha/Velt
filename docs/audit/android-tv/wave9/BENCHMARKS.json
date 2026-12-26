@@ -1,0 +1,22 @@
+{
+  "wave": 9,
+  "baseline_commit": "d4d0feb",
+  "device": "TPotG-TV-Test (emulator-5554, API 36, 1920x1080 @ 320dpi, KVM)",
+  "first_frame_synth_h264_720p_aac_mp4": {
+    "exoplayer": { "n": 5, "min_ms": 647, "median_ms": 703, "max_ms": 1161, "pss_mb_range": [139.9, 151.0], "video_decoder": "c2.goldfish.h264.decoder", "audio_decoder": "c2.android.aac.decoder" },
+    "libmpv": { "n": 5, "min_ms": 568, "median_ms": 653, "max_ms": 698, "pss_mb_range": [165.0, 169.3] }
+  },
+  "paused_seek_accuracy": {
+    "libmpv_plus_10s": { "from_s": 550.721, "queued_s": 560.721, "rendered_s": 560.741, "target_error_ms": 0, "latency_ms": 129 },
+    "libmpv_rapid_3x_plus_10s": { "from_s": 560.721, "queued_s": 590.721, "rendered_s": 590.729, "target_error_ms": 0, "latency_ms": 177 },
+    "libmpv_minus_10s": { "from_s": 590.721, "queued_s": 580.721, "target_error_ms": 0 },
+    "exoplayer_plus_30s": { "from_ms": 31579, "target_ms": 61579, "media_session_ms": 61579, "target_error_ms": 0 },
+    "exoplayer_minus_30s": { "from_ms": 61579, "target_ms": 31579, "media_session_ms": 31579, "target_error_ms": 0 }
+  },
+  "cinema_rendering_gfxinfo": {
+    "before_wave8": { "total_frames": 87, "janky_frames": 26, "jank_pct": 29.89, "cpu_p50_ms": 30, "cpu_p90_ms": 200, "cpu_p95_ms": 200, "cpu_p99_ms": 300, "gpu_p50_ms": 16, "gpu_p95_ms": 24 },
+    "after_wave9": { "total_frames": 49, "janky_frames": 5, "jank_pct": 10.20, "cpu_p50_ms": 30, "cpu_p90_ms": 40, "cpu_p95_ms": 44, "cpu_p99_ms": 48, "gpu_p50_ms": 18, "gpu_p95_ms": 23 }
+  },
+  "focus_regression_10x": { "passed": 10, "total": 10, "expected_bounds": "[69,281][422,569]", "empty_flashes": 0 },
+  "memory_10x_cycles_libmpv": { "before_pss_mb": 163.2, "cycle10_after_pss_mb": 162.7, "net_delta_mb": -0.5, "after_30s_pss_mb": 138.0, "after_30s_native_heap_mb": 0.4 }
+}

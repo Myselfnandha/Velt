@@ -23,7 +23,6 @@ from app.telegram.session_vault import SessionVaultRepository
 
 logger = logging.getLogger("telegram_link_service")
 
-# State Machine States
 STATE_CREATED = "CREATED"
 STATE_QR_PENDING = "QR_PENDING"
 STATE_TELEGRAM_AUTHENTICATING = "TELEGRAM_AUTHENTICATING"
@@ -37,14 +36,14 @@ STATE_FAILED = "FAILED"
 STATE_RELINK_REQUIRED = "RELINK_REQUIRED"
 
 MAX_ACCOUNTS_PER_USER = 3
-DEFAULT_LINK_TIMEOUT = 180  # 3 minutes
+DEFAULT_LINK_TIMEOUT = 180
 
 
 @dataclass
 class LinkAttempt:
     id: uuid.UUID
     user_id: uuid.UUID
-    role: str  # "primary" or "turbo"
+    role: str
     state: str
     created_at: float
     expires_at: float
@@ -56,7 +55,6 @@ class LinkAttempt:
     first_name: Optional[str] = None
     account_id: Optional[uuid.UUID] = None
     qr_expires_at: Optional[float] = None
-    # Internal lifecycle controls
     _client: Optional[TelegramClient] = None
     _task: Optional[asyncio.Task] = None
     _2fa_event: Optional[asyncio.Event] = None
@@ -87,7 +85,6 @@ class LinkAttempt:
 
 
 class TelegramLinkService:
-    # Memory store for active link attempts: {attempt_id: LinkAttempt}
     _attempts: Dict[uuid.UUID, LinkAttempt] = {}
 
     @staticmethod
@@ -108,11 +105,11 @@ class TelegramLinkService:
         timeout_seconds: int = DEFAULT_LINK_TIMEOUT
     ) -> LinkAttempt:
         cls.cleanup_old_attempts(max_age_seconds=900)
-        # Bound per-user active QR attempts to prevent resource exhaustion against other tenants
         user_active = [
             att for att in cls._attempts.values()
             if att.user_id == user_id and att.state in (STATE_CREATED, STATE_QR_PENDING, STATE_TELEGRAM_AUTHENTICATING, STATE_2FA_REQUIRED)
         ]
+        # keep at most 2 active pending link attempts per user to avoid orphaned sockets
         for stale_user_att in user_active[:-2]:
             cls._attempts.pop(stale_user_att.id, None)
             if stale_user_att._task and not stale_user_att._task.done():
@@ -138,12 +135,10 @@ class TelegramLinkService:
         async with session_maker() as db_session:
             tg_repo = TelegramAccountRepository(db_session)
 
-            # Check max account limit per user (3 accounts max)
             count = await tg_repo.count_user_accounts(user_id)
             if count >= MAX_ACCOUNTS_PER_USER:
                 raise ValueError(f"Maximum Telegram accounts limit ({MAX_ACCOUNTS_PER_USER}) reached for this user.")
 
-            # If requesting primary, check if user already has an active primary account
             if role == "primary":
                 existing_primary = await tg_repo.get_primary_account(user_id)
                 if existing_primary and existing_primary.status in ("linked", "active"):
@@ -162,7 +157,6 @@ class TelegramLinkService:
         )
         cls._attempts[attempt_id] = attempt
 
-        # Start temporary isolated Telethon client using StringSession (no SQLite files on disk)
         temp_client = TelegramClient(
             StringSession(),
             API_ID,
@@ -191,7 +185,6 @@ class TelegramLinkService:
             await cls._cleanup_client(attempt)
             return attempt
 
-        # Launch polling loop in background
         task = asyncio.create_task(cls._run_qr_lifecycle(attempt, qr_login, timeout_seconds))
         attempt._task = task
 
@@ -222,7 +215,6 @@ class TelegramLinkService:
                 token_handler = None
 
         try:
-            # Wait for QR code scan and authorization (honoring Telethon QR token expiration)
             logged_in_user = None
             qr_wait_timeout = (
                 max(1.0, attempt.qr_expires_at - time.time())
@@ -233,7 +225,6 @@ class TelegramLinkService:
                 logged_in_user = await qr_login.wait(timeout=qr_wait_timeout)
                 attempt.state = STATE_TELEGRAM_AUTHENTICATING
             except SessionPasswordNeededError:
-                # 2FA password required — immediately pre-fetch SRP parameters while migrated DC socket is warm
                 attempt.state = STATE_2FA_REQUIRED
                 prefetched_pwd = None
                 try:
@@ -244,7 +235,6 @@ class TelegramLinkService:
                     logger.debug(f"LinkAttempt {attempt.id}: 2FA password prefetch notice: {prefetch_err}")
                 logger.info(f"LinkAttempt {attempt.id}: 2FA password required. Waiting for user input.")
 
-                # Wait for user to submit 2FA password via API
                 remaining = max(1, int(attempt.expires_at - time.time()))
                 try:
                     await asyncio.wait_for(attempt._2fa_event.wait(), timeout=remaining)
@@ -253,9 +243,8 @@ class TelegramLinkService:
                     attempt.error_message = "Timed out waiting for 2FA password."
                     return
 
-                # Submit password to Telethon without logging or storing plaintext
                 password = attempt._2fa_password
-                attempt._2fa_password = None  # Zero immediately
+                attempt._2fa_password = None
 
                 if not password:
                     attempt.state = STATE_FAILED
@@ -293,7 +282,6 @@ class TelegramLinkService:
                     return
 
             if not logged_in_user:
-                # Fetch user details
                 logged_in_user = await attempt._client.get_me()
 
             if not logged_in_user:
@@ -311,14 +299,12 @@ class TelegramLinkService:
             attempt.first_name = first_name
             attempt.state = STATE_IDENTITY_VERIFIED
 
-            # Check uniqueness and persist
             session_maker = get_sessionmaker()
             async with session_maker() as db_session:
                 tg_repo = TelegramAccountRepository(db_session)
                 audit_repo = AuditRepository(db_session)
                 vault_repo = SessionVaultRepository(db_session)
 
-                # Check global uniqueness of Telegram user ID (cross-tenant & same-user duplicates)
                 existing = await tg_repo.get_by_telegram_user_id(tg_user_id)
                 if existing and existing.owner_user_id != attempt.user_id:
                     attempt.state = STATE_FAILED
@@ -363,7 +349,6 @@ class TelegramLinkService:
 
                 attempt.state = STATE_PERSISTING
 
-                # Save or update TelegramAccount record
                 if existing and existing.owner_user_id == attempt.user_id:
                     account = existing
                     account.status = "linked"
@@ -385,19 +370,16 @@ class TelegramLinkService:
 
                 attempt.account_id = account.id
 
-                # Export StringSession
                 plaintext_session = attempt._client.session.save()
                 if not plaintext_session:
                     raise ValueError("Telethon returned empty session string.")
 
-                # Encrypt and save in vault
                 await vault_repo.save_session(
                     owner_user_id=attempt.user_id,
                     account_id=account.id,
                     plaintext_session=plaintext_session
                 )
 
-                # Strict round-trip verification: decrypt and verify match before marking LINKED
                 decrypted_check = await vault_repo.load_session(
                     owner_user_id=attempt.user_id,
                     account_id=account.id

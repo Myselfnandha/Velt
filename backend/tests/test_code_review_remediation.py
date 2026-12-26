@@ -63,7 +63,6 @@ def test_tg_session_length_bypass_rejected(monkeypatch):
     )
     assert auth_mod.is_authenticated(req) is False
 
-    # Validated principal attached on request.state authorizes the request
     req.state.principal = Principal(
         user_id=uuid.uuid4(),
         role="user",
@@ -72,7 +71,6 @@ def test_tg_session_length_bypass_rejected(monkeypatch):
     )
     assert auth_mod.is_authenticated(req) is True
 
-    # Socket auth must likewise reject unverified >=32-char tg_session cookies
     environ = {
         "REMOTE_ADDR": "203.0.113.10",
         "HTTP_COOKIE": f"tg_session={fake_session_cookie}",
@@ -80,7 +78,6 @@ def test_tg_session_length_bypass_rejected(monkeypatch):
     }
     assert socket_mod.verify_socket_auth(environ) is False
 
-    # Loopback bypass must ignore spoofed RFC 7239 Forwarded headers and require test env for testserver
     monkeypatch.setattr("app.config.MULTI_TENANT_STREAMING_ENABLED", False)
 
     proxied_req = _make_fake_request(host="127.0.0.1", headers={"forwarded": "for=203.0.113.10"})
@@ -92,6 +89,7 @@ def test_tg_session_length_bypass_rejected(monkeypatch):
     assert auth_mod.is_loopback_request(spoofed_testserver_req) is False
 
 
+# registering a non-admin device must never overwrite or mint an admin session cookie
 @pytest.mark.asyncio
 async def test_v3_register_non_admin_no_api_cookie_or_session_hijack(monkeypatch, tmp_path):
     """C2: Public v3 user registration never receives API_AUTH_TOKEN cookie or adopts server Telegram session."""
@@ -115,7 +113,6 @@ async def test_v3_register_non_admin_no_api_cookie_or_session_hijack(monkeypatch
 
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as ac:
-            # 1. Blocked non-loopback registration when public signup is disabled
             blocked = await ac.post(
                 "/api/v3/auth/register",
                 headers={"X-Forwarded-For": "203.0.113.9"},
@@ -123,7 +120,6 @@ async def test_v3_register_non_admin_no_api_cookie_or_session_hijack(monkeypatch
             )
             assert blocked.status_code == 403
 
-            # 2. Explicitly enabled public signup creates role='user' without master cookie or session adoption
             monkeypatch.setenv("ALLOW_PUBLIC_REGISTRATION", "true")
             with patch("app.telegram_client.TelegramClientManager.get_client", return_value=fake_legacy_client):
                 res = await ac.post(
@@ -277,7 +273,6 @@ async def test_cinema_catalog_fetch_and_vlc_batch_no_nameerror(monkeypatch):
         )
     assert vlc_res["success"] is True
 
-    # M6: Forwarded header must be rejected on desktop VLC batch launch too
     forwarded_req = _make_fake_request(host="127.0.0.1", headers={"forwarded": "for=198.51.100.2"})
     with pytest.raises(HTTPException) as exc:
         await proxy_vlc.launch_vlc_batch({"items": [{"chat_id": "12345", "message_id": 7}]}, forwarded_req)
@@ -297,7 +292,6 @@ def test_webauthn_expected_origins_include_default_port_8088(monkeypatch):
 async def test_speed_limiter_and_paused_scheduled_queue_resume(tmp_path):
     """H5: SpeedLimiter handles chunks > cap/sec without deadlock, and paused scheduled tasks re-queue."""
     limiter = SpeedLimiter(limit_mb_s=0.5, load_persisted=False)
-    # Ask for 600KB when 1-sec bucket cap is ~524KB: must complete via piecewise acquisition
     await asyncio.wait_for(limiter.acquire(600 * 1024), timeout=2.0)
 
     qm = QueueManager()
@@ -458,6 +452,7 @@ def test_desktop_and_deploy_hardening_configs():
     assert "tg-power-suite-tray.desktop" in uninstall_sh
 
 
+# empty json_each inputs and coalesce nulls need to stay safe under parameterized sql
 @pytest.mark.asyncio
 async def test_s608_static_sql_coalesce_and_empty_json_each_behavior(tmp_path, monkeypatch):
     """Verify static SQL replacements preserve partial updates, empty lists, and deletions."""
@@ -465,7 +460,6 @@ async def test_s608_static_sql_coalesce_and_empty_json_each_behavior(tmp_path, m
     from app.services.series_tracker import SeriesTrackerService
     from app.services.sync_journal import SyncJournal
 
-    # 1. SeriesTrackerService update_rule (COALESCE preserves untouched / None fields; [] clears aliases)
     st = SeriesTrackerService(db_path=tmp_path / "series_test.db")
     rule = await st.upsert_rule(
         title="Test Show",
@@ -487,7 +481,6 @@ async def test_s608_static_sql_coalesce_and_empty_json_each_behavior(tmp_path, m
     assert updated["auto_download"] is True
     assert updated["aliases"] == []
 
-    # 2. PlaybackTracker save/get/remove and empty json_each
     db_file = tmp_path / "playback_test.db"
     monkeypatch.setattr(pt_mod, "DATA_DIR", tmp_path)
     monkeypatch.setattr(pt_mod, "DB_PATH", db_file)
@@ -507,13 +500,11 @@ async def test_s608_static_sql_coalesce_and_empty_json_each_behavior(tmp_path, m
     await tracker.aremove_progress("-1001234567890", 42, user_id="u1")
     assert await tracker.aget_playback_progress("-1001234567890", 42, user_id="u1") is None
 
-    # Empty json_each query safely returns None without SQL error
     import sqlite3
     conn = sqlite3.connect(str(db_file))
     assert conn.execute("SELECT * FROM playback_history WHERE id IN (SELECT value FROM json_each(?))", ("[]",)).fetchall() == []
     conn.close()
 
-    # 3. SyncJournal empty id_set / empty ids / clear_account_scope static deletes
     sj = SyncJournal()
     await sj.ensure_initialized()
     async with sj._connect() as db:
@@ -540,7 +531,6 @@ def test_telegram_client_db_lock_counter_and_reset():
     TelegramClientManager._record_db_lock_or_reset(RuntimeError("database is locked"))
     assert TelegramClientManager._consecutive_db_locks == 2
 
-    # In pytest/TG_TEST_MODE, reaching >=3 does not call os._exit
     TelegramClientManager._record_db_lock_or_reset(RuntimeError("database is locked"))
     assert TelegramClientManager._consecutive_db_locks == 3
 

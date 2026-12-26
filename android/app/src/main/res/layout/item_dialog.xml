@@ -11,65 +11,112 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:padding="12dp">
-
-        <TextView
-            android:id="@+id/tvDialogInitials"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:background="@drawable/bg_avatar_circle"
-            android:gravity="center"
-            android:textColor="?attr/suiteAccentSecondary"
-            android:textSize="14sp"
-            android:textStyle="bold"
-            tools:text="MR" />
+        android:orientation="vertical">
 
         <LinearLayout
-            android:layout_width="0dp"
+            android:id="@+id/rowDialogHeader"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="12dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="12dp">
+
+            <FrameLayout
+                android:layout_width="42dp"
+                android:layout_height="42dp">
+
+                <TextView
+                    android:id="@+id/tvDialogInitials"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@drawable/bg_avatar_circle"
+                    android:gravity="center"
+                    android:textColor="?attr/suiteAccentSecondary"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    tools:text="MR" />
+
+                <ImageView
+                    android:id="@+id/ivDialogAvatar"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@null"
+                    android:scaleType="centerCrop"
+                    android:visibility="gone" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="12dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvDialogTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="?attr/suiteTextPrimary"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    tools:text="Movie Releases" />
+
+                <TextView
+                    android:id="@+id/tvDialogSubtitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="?attr/suiteTextSecondary"
+                    android:textSize="12sp"
+                    tools:text="Channel • @moviereleases" />
+            </LinearLayout>
 
             <TextView
-                android:id="@+id/tvDialogTitle"
-                android:layout_width="match_parent"
+                android:id="@+id/tvDialogUnread"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="?attr/suiteTextPrimary"
-                android:textSize="14sp"
+                android:background="@drawable/bg_pill_badge"
+                android:gravity="center"
+                android:minWidth="24dp"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3dp"
+                android:textColor="?attr/suiteAccentPrimary"
+                android:textSize="11sp"
                 android:textStyle="bold"
-                tools:text="Movie Releases" />
+                android:visibility="gone"
+                tools:text="3"
+                tools:visibility="visible" />
 
             <TextView
-                android:id="@+id/tvDialogSubtitle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="?attr/suiteTextSecondary"
-                android:textSize="12sp"
-                tools:text="Channel • @moviereleases" />
+                android:id="@+id/btnDialogForumToggle"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="6dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:contentDescription="Toggle forum topics"
+                android:focusable="true"
+                android:gravity="center"
+                android:text="▸"
+                android:textColor="?attr/suiteAccentSecondary"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:visibility="gone"
+                tools:visibility="visible" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/tvDialogUnread"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:id="@+id/layoutDialogTopics"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/bg_pill_badge"
-            android:gravity="center"
-            android:minWidth="24dp"
-            android:paddingHorizontal="8dp"
-            android:paddingVertical="3dp"
-            android:textColor="?attr/suiteAccentPrimary"
-            android:textSize="11sp"
-            android:textStyle="bold"
-            android:visibility="gone"
-            tools:text="3"
-            tools:visibility="visible" />
+            android:orientation="vertical"
+            android:paddingStart="34dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="10dp"
+            android:visibility="gone" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

@@ -60,6 +60,8 @@ import {
 
 interface DockedTelegramChatProps {
   chat: ChatItem;
+  topicId?: number | null;
+  topicTitle?: string;
   allChats?: ChatItem[];
   onBackToChats: () => void;
   onClose?: () => void;
@@ -118,6 +120,8 @@ const formatMsgTime = (isoDate?: string | null): string => {
 
 export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
   chat,
+  topicId = null,
+  topicTitle,
   allChats = [],
   onBackToChats,
   onClose,
@@ -137,6 +141,7 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
   const { scopeKey } = chatSyncStore.resolveScopeForChat(chat);
   const thread = useThreadSyncState(chat);
   const syncHealth = chatSyncStore.getSyncHealth();
+  // prefer the canonical peer id so aliased chat handles share one cache slot
   const effectiveChatId = chat.canonical_peer_id ?? chat.id;
 
   const [filteredMessages, setFilteredMessages] = useState<ChatMessage[]>([]);
@@ -236,7 +241,8 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
     [chat.username, effectiveChatId, addToast]
   );
 
-  const isFilteredView = Boolean(serverSearchQuery.trim() || mediaFilter !== 'all');
+  const hasTopicFilter = typeof topicId === 'number' && topicId > 0;
+  const isFilteredView = Boolean(serverSearchQuery.trim() || mediaFilter !== 'all' || hasTopicFilter);
   const messages = useMemo(
     () => (isFilteredView ? filteredMessages : thread.orderedMessages),
     [isFilteredView, filteredMessages, thread.orderedMessages]
@@ -272,7 +278,7 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
         aliases: chat.aliases,
       }).scopeKey;
       const mfParam = filterType !== 'all' ? filterType : undefined;
-      const hasFilter = Boolean((searchTerm || '').trim() || mfParam);
+      const hasFilter = Boolean((searchTerm || '').trim() || mfParam || hasTopicFilter);
 
       if (!silent) {
         if (hasFilter) setFilteredLoading(true);
@@ -282,7 +288,15 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
 
       try {
         if (hasFilter) {
-          const res = await api.getChatMessages(chatId, PAGE_SIZE, 0, searchTerm || undefined, mfParam);
+          const res = await api.getChatMessages(
+            chatId,
+            PAGE_SIZE,
+            0,
+            searchTerm || undefined,
+            mfParam,
+            undefined,
+            hasTopicFilter ? topicId : undefined
+          );
           if (String(activeChatIdRef.current) !== String(chatId)) return;
           const chronological = [...(res.messages || [])].reverse();
           setFilteredMessages(chronological);
@@ -296,7 +310,6 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
           return;
         }
 
-        // Incremental reconcile if already loaded; initial window otherwise (never overwrites scrollback)
         if (chatSyncStore.getThread(targetScope).initialLoaded && silent) {
           await chatSyncStore.reconcileThread(targetScope, 'manual_silent');
           return;
@@ -326,7 +339,7 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
         }
       }
     },
-    [serverSearchQuery, mediaFilter, chat.name, chat.type, chat.canonical_peer_id, chat.account_id, chat.aliases]
+    [serverSearchQuery, mediaFilter, hasTopicFilter, topicId, chat.name, chat.type, chat.canonical_peer_id, chat.account_id, chat.aliases]
   );
 
   const loadInfo = useCallback(async (chatId: string | number) => {
@@ -337,7 +350,6 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
         setChatInfo(info);
       }
     } catch {
-      // Partial offline or peer without extended info
     } finally {
       if (String(activeChatIdRef.current) === String(chatId)) {
         setLoadingInfo(false);
@@ -399,26 +411,26 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
       setFilteredMessages([]);
       setErrorInfo(null);
 
-      const existingThread = chatSyncStore.getThread(targetScope);
-      if (existingThread.initialLoaded) {
-        // Instantly show preserved thread scrollback while healing any missed forward delta / edits
-        void chatSyncStore.reconcileThread(targetScope, 'chat_switch_back');
-        setTimeout(() => {
-          if (!cancelled && !showScrollBottomRef.current && !hasPendingJumpForCurrentChat()) {
-            scrollContainerToBottom(containerRef.current, 'auto');
-          }
-        }, 40);
-      } else {
-        setLocalLoading(true);
+      if (hasTopicFilter) {
+        setFilteredLoading(true);
         try {
-          const res = await api.getChatMessages(effectiveChatId, PAGE_SIZE, 0);
+          const res = await api.getChatMessages(
+            effectiveChatId,
+            PAGE_SIZE,
+            0,
+            undefined,
+            undefined,
+            undefined,
+            topicId
+          );
           if (cancelled) return;
-          chatSyncStore.applyMessagesResponse(targetScope, res);
+          const chronological = [...(res.messages || [])].reverse();
+          setFilteredMessages(chronological);
+          setFilteredHasMore((res.messages || []).length >= PAGE_SIZE);
           setTimeout(() => {
             if (!cancelled && !hasPendingJumpForCurrentChat()) {
               scrollContainerToBottom(containerRef.current, 'auto');
               setShowScrollBottom(false);
-              chatSyncStore.clearNewJumpCounter(targetScope);
             }
           }, 60);
         } catch (err: any) {
@@ -427,7 +439,39 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
           }
         } finally {
           if (!cancelled) {
-            setLocalLoading(false);
+            setFilteredLoading(false);
+          }
+        }
+      } else {
+        const existingThread = chatSyncStore.getThread(targetScope);
+        if (existingThread.initialLoaded) {
+          void chatSyncStore.reconcileThread(targetScope, 'chat_switch_back');
+          setTimeout(() => {
+            if (!cancelled && !showScrollBottomRef.current && !hasPendingJumpForCurrentChat()) {
+              scrollContainerToBottom(containerRef.current, 'auto');
+            }
+          }, 40);
+        } else {
+          setLocalLoading(true);
+          try {
+            const res = await api.getChatMessages(effectiveChatId, PAGE_SIZE, 0);
+            if (cancelled) return;
+            chatSyncStore.applyMessagesResponse(targetScope, res);
+            setTimeout(() => {
+              if (!cancelled && !hasPendingJumpForCurrentChat()) {
+                scrollContainerToBottom(containerRef.current, 'auto');
+                setShowScrollBottom(false);
+                chatSyncStore.clearNewJumpCounter(targetScope);
+              }
+            }, 60);
+          } catch (err: any) {
+            if (!cancelled) {
+              setErrorInfo(toContextualError(err, `Chat Messages (${chatIdentityName})`, 'Unable to load Telegram messages.'));
+            }
+          } finally {
+            if (!cancelled) {
+              setLocalLoading(false);
+            }
           }
         }
       }
@@ -458,12 +502,13 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
     chatIdentityType,
     chatIdentityName,
     effectiveChatId,
+    hasTopicFilter,
+    topicId,
     scopeKey,
     loadInfo,
     hasPendingJumpForCurrentChat,
   ]);
 
-  // Smoothly auto-scroll ONLY when pinned near bottom (`!showScrollBottom`)
   const latestRenderedId = messages.length > 0 ? messages[messages.length - 1].id : 0;
   const prevRenderedTailRef = useRef<number>(0);
   useEffect(() => {
@@ -501,7 +546,15 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
     setLoadingOlder(true);
     try {
       const mfParam = mediaFilter !== 'all' ? mediaFilter : undefined;
-      const res = await api.getChatMessages(effectiveChatId, PAGE_SIZE, oldestId, serverSearchQuery || undefined, mfParam);
+      const res = await api.getChatMessages(
+        effectiveChatId,
+        PAGE_SIZE,
+        oldestId,
+        serverSearchQuery || undefined,
+        mfParam,
+        undefined,
+        hasTopicFilter ? topicId : undefined
+      );
       if (String(activeChatIdRef.current) !== String(chat.id)) return;
       const olderChronological = [...(res.messages || [])].reverse();
       if (isFilteredView) {
@@ -585,7 +638,6 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
     if (e) e.preventDefault();
     if (sending) return;
 
-    // 1. Send staged attachment file
     if (pendingFile) {
       setSending(true);
       setUploadProgress(5);
@@ -616,7 +668,6 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
     const trimmed = inputText.trim();
     if (!trimmed) return;
 
-    // 2. Edit existing message
     if (editingMsg) {
       setSending(true);
       try {
@@ -632,7 +683,6 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
       return;
     }
 
-    // 3. Send text message with normalized optimistic reconciliation
     setSending(true);
     const usedReply = replyToMsg;
     const nonce = chatSyncStore.addOptimisticMessage(scopeKey, trimmed, usedReply?.id ?? null);
@@ -908,7 +958,6 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
         if (f) setPendingFile(f);
       }}
     >
-      {/* Unified Telegram Conversation Header */}
       <div className="flex items-center justify-between gap-1 pb-1.5 border-b border-border/50 shrink-0 px-0.5">
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
           {showBackButton && (
@@ -933,6 +982,7 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
               {getChatIcon(chat.type)}
               {chat.photo_url && (
                 <img
+                  key={chat.photo_url}
                   src={chat.photo_url}
                   alt=""
                   className="absolute inset-0 w-full h-full object-cover"
@@ -945,6 +995,12 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
             <div className="min-w-0">
               <div className="text-xs font-semibold text-foreground truncate leading-tight flex items-center gap-1.5">
                 <span className="truncate">{chat.name}</span>
+                {hasTopicFilter && topicTitle && (
+                  <span className="inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0 rounded-full bg-primary/15 text-primary truncate max-w-[110px] shrink-0">
+                    <Hash className="w-2.5 h-2.5 shrink-0" />
+                    <span className="truncate">{topicTitle}</span>
+                  </span>
+                )}
                 <span
                   data-testid="sync-health-dot"
                   data-sync-health={thread.reconciling ? 'reconciling' : syncHealth}
@@ -1033,7 +1089,6 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
         </div>
       </div>
 
-      {/* Collapsible Info + Shared Media Drawer */}
       {showInfo && (
         <ChatInfoDrawer
           chat={chat}
@@ -1058,7 +1113,6 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
         />
       )}
 
-      {/* Pinned Message Banner */}
       {chatInfo?.pinned_message && (
         <div className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-primary/10 border border-primary/25 text-[10px] shrink-0">
           <button
@@ -1084,7 +1138,6 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
         </div>
       )}
 
-      {/* In-Chat Local + Server Search Input */}
       {isSearchOpen && (
         <form
           onSubmit={(e) => {
@@ -1132,7 +1185,6 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
         </form>
       )}
 
-      {/* Drag & Drop File Overlay */}
       {isDraggingFile && (
         <div className="absolute inset-2 z-20 rounded-xl border-2 border-dashed border-primary bg-primary/10 backdrop-blur-xs flex flex-col items-center justify-center gap-2 pointer-events-none">
           <Upload className="w-6 h-6 text-primary animate-bounce" />
@@ -1140,7 +1192,6 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
         </div>
       )}
 
-      {/* Scrollable Message Thread */}
       <div className="relative flex-1 min-h-0 min-w-0 flex flex-col">
         <div
           ref={containerRef}
@@ -1277,7 +1328,6 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
                         </div>
                       )}
 
-                      {/* Existing Reactions */}
                       {msg.reactions && msg.reactions.length > 0 && (
                         <div className="flex items-center gap-1 flex-wrap pt-0.5">
                           {msg.reactions.map((rx) => (
@@ -1298,7 +1348,6 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
                         </div>
                       )}
 
-                      {/* Quick Emoji Reaction Tray */}
                       {reactTargetId === msg.id && (
                         <div className="flex items-center gap-1 flex-wrap p-1 rounded-lg bg-card border border-border shadow-md">
                           {QUICK_REACTIONS.map((em) => (
@@ -1314,7 +1363,6 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
                         </div>
                       )}
 
-                      {/* Message Footer & Actions */}
                       <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] text-muted-foreground/80">
                         <div className="flex flex-wrap items-center gap-1.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                           <button
@@ -1450,7 +1498,6 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
         )}
       </div>
 
-      {/* Multi-select Batch Action Bar */}
       {isSelectMode && (
         <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-sky-500/10 border border-sky-500/30 text-xs shrink-0">
           <span className="font-semibold text-sky-600 dark:text-sky-400">
@@ -1517,7 +1564,6 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
         </div>
       )}
 
-      {/* Composer Banners: Reply / Edit / Staged File + Upload Progress */}
       {(replyToMsg || editingMsg) && (
         <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-md bg-muted/60 border-l-2 border-primary text-[10px] shrink-0">
           <div className="min-w-0">
@@ -1579,7 +1625,6 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
         </div>
       )}
 
-      {/* Quick Composer Emoji Drawer */}
       {showEmojiPicker && (
         <div className="flex items-center gap-1 flex-wrap p-1.5 rounded-lg bg-muted/60 border border-border/60 shrink-0">
           {COMPOSER_EMOJIS.map((em) => (
@@ -1598,7 +1643,6 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
         </div>
       )}
 
-      {/* Send Message / File Composer */}
       <form onSubmit={(e) => void handleSendOrEdit(e)} className="flex items-end gap-1 pt-1 border-t border-border/50 shrink-0">
         <input
           ref={fileInputRef}
@@ -1677,7 +1721,6 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
         </Button>
       </form>
 
-      {/* Forward Message Modal */}
       {forwardMsg && (
         <ChatForwardModal
           chats={allChats}
@@ -1688,7 +1731,6 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
         />
       )}
 
-      {/* Telegram-style Right-Click Context Menu */}
       {contextMenu && (
         <div
           ref={contextMenuRef}
@@ -1699,7 +1741,6 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
           className="fixed z-[80] w-52 rounded-xl border border-border/80 bg-popover/95 backdrop-blur-xl shadow-2xl p-1.5 text-xs text-popover-foreground animate-in fade-in zoom-in-95 duration-100"
           onContextMenu={(e) => e.preventDefault()}
         >
-          {/* Quick Reactions Strip */}
           <div className="flex items-center justify-between gap-0.5 px-1 py-1 mb-1 border-b border-border/60">
             {QUICK_REACTIONS.slice(0, 7).map((em) => (
               <button
@@ -1884,7 +1925,6 @@ export const DockedTelegramChat: React.FC<DockedTelegramChatProps> = ({
         </div>
       )}
 
-      {/* Photo Lightbox Overlay */}
       {lightboxPhoto && (
         <div
           role="dialog"

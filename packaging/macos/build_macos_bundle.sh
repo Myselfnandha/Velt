@@ -67,10 +67,10 @@ else
   MANIFEST_ARCH="amd64"
 fi
 
-# Verify binary help execution inside the app bundle
+# sanity-check the frozen executable inside the bundle before wrapping in a dmg
 "${APP_DIR}/Contents/MacOS/tpot.g" --help >/dev/null || true
 
-# Write install manifest inside the .app bundle Resources/app dir
+# mark this install as dmg-managed so the self-updater knows how it was installed
 mkdir -p "${APP_DIR}/Contents/Resources/app"
 cat > "${APP_DIR}/Contents/Resources/app/install.json" <<EOF
 {
@@ -83,5 +83,5 @@ cat > "${APP_DIR}/Contents/Resources/app/install.json" <<EOF
 EOF
 
 DMG_PATH="${OUT_DIR}/TPot.G-${VERSION}-macos-${ARCH_LABEL}.dmg"
-hdiutil create -volname "Velt" -srcfolder "${APP_DIR}" -ov -format UDZO "${DMG_PATH}"
+hdiutil create -volname "TPot.G" -srcfolder "${APP_DIR}" -ov -format UDZO "${DMG_PATH}"
 echo "Built ${DMG_PATH}"

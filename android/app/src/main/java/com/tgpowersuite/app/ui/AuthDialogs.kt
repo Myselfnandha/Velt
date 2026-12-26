@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
 import android.view.LayoutInflater
@@ -17,6 +18,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.tgpowersuite.app.R
 import com.tgpowersuite.app.TgPowerApp
 import com.tgpowersuite.app.core.CoreDialog
+import com.tgpowersuite.app.core.CoreForumTopic
 import com.tgpowersuite.app.core.QrLoginResponse
 import com.tgpowersuite.app.data.AccountMetadata
 import com.tgpowersuite.app.databinding.DialogApiCredentialsBinding
@@ -25,6 +27,8 @@ import com.tgpowersuite.app.databinding.DialogSlotLoginBinding
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -67,15 +71,50 @@ object AuthDialogs {
         context: Context,
         dialogs: List<CoreDialog>,
         title: String = "Select Chat or Channel",
+        selectedChatId: Long? = null,
+        selectedTopicId: Int? = null,
+        onTopicSelected: ((CoreDialog, CoreForumTopic?) -> Unit)? = null,
         onSelected: (CoreDialog) -> Unit,
     ) {
         val binding = DialogChatPickerBinding.inflate(LayoutInflater.from(context))
+        val pickerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         var dialogRef: androidx.appcompat.app.AlertDialog? = null
 
-        val adapter = DialogAdapter { chosen ->
-            onSelected(chosen)
-            dialogRef?.dismiss()
-        }
+        val adapter = DialogAdapter(
+            onClick = { chosen ->
+                onSelected(chosen)
+                dialogRef?.dismiss()
+            },
+            onTopicClick = { chosen, topic ->
+                if (onTopicSelected != null) {
+                    onTopicSelected(chosen, topic)
+                } else {
+                    onSelected(chosen)
+                }
+                dialogRef?.dismiss()
+            },
+            loadTopics = { chatId ->
+                withContext(Dispatchers.IO) {
+                    val api = TgPowerApp.instance.ensureCoreReady(restoreSavedSlots = false).getOrNull()
+                        ?: return@withContext emptyList()
+                    runCatching { api.getForumTopics(chatId = chatId, limit = 100) }
+                        .getOrDefault(emptyList())
+                }
+            },
+            loadAvatar = { dlg ->
+                withContext(Dispatchers.IO) {
+                    val api = TgPowerApp.instance.ensureCoreReady(restoreSavedSlots = false).getOrNull()
+                        ?: return@withContext null
+                    val bytes = runCatching {
+                        api.fetchChatPhotoBytes(chatId = dlg.chatId, photoId = dlg.photoId)
+                    }.getOrNull() ?: return@withContext null
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                }
+            },
+            scope = pickerScope,
+            selectedChatId = selectedChatId,
+            selectedTopicId = selectedTopicId,
+        )
 
         binding.rvChatPicker.layoutManager = LinearLayoutManager(context)
         binding.rvChatPicker.adapter = adapter
@@ -104,5 +143,8 @@ object AuthDialogs {
             .setView(binding.root)
             .setNegativeButton("Close", null)
             .show()
+        dialogRef.setOnDismissListener {
+            pickerScope.cancel()
+        }
     }
 }

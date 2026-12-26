@@ -22,6 +22,10 @@
             android:name=".MainActivity"
             tools:node="remove" />
 
+        <activity
+            android:name=".ShareReceiverActivity"
+            tools:node="remove" />
+
         <!-- TV Launcher Activity -->
         <activity
             android:name=".tv.ui.TvMainActivity"

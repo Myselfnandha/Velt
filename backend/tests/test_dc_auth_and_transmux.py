@@ -11,6 +11,7 @@ from app.services.rust_bridge import RustBridge
 from app.services.stream_engine import StreamEngine
 
 
+# cross-dc auth exports can stall past 8s on cold links; wait it out instead of bailing early
 @pytest.mark.asyncio
 async def test_slow_dc_auth_exceeding_8s_succeeds_without_python_fallback():
     """
@@ -31,7 +32,6 @@ async def test_slow_dc_auth_exceeding_8s_succeeds_without_python_fallback():
         resp = MagicMock()
         if path == "/api/stream/ensure_dc_authed":
             auth_calls += 1
-            # Simulate slow foreign DC handshake (> 8s head-chunk GetFile timeout, within 30s auth budget)
             await asyncio.sleep(0.25)
             resp.status_code = 200
             resp.text = '{"status":"authed"}'
@@ -66,7 +66,6 @@ async def test_slow_dc_auth_exceeding_8s_succeeds_without_python_fallback():
          patch("app.services.stream_engine.stream_buffer.push"), \
          patch("app.services.stream_engine.stream_cache_service.put_slice_async"), \
          patch("app.services.stream_engine.stream_buffer.is_chunk_retained", return_value=False):
-        # 1. First request at offset=0 on DC 1 cold (auth + chunk 0)
         got = b""
         async for b in engine.stream_media(
             client, 100, 10, 0, 512 * 1024, 1024 * 1024,
@@ -79,7 +78,6 @@ async def test_slow_dc_auth_exceeding_8s_succeeds_without_python_fallback():
         assert py_fallback_calls == 0
         assert bridge.is_dc_authed(None, 0, 1) is True
 
-        # 2. Second request at offset=524,288 must reuse cached DC 1 auth (0 new auth calls)
         prev_chunks = chunk_calls
         got2 = b""
         async for b in engine.stream_media(
@@ -118,13 +116,13 @@ async def test_shielded_python_dc_auth_survives_caller_cancel():
         with pytest.raises(asyncio.CancelledError):
             await task1
 
-        # Wait for shielded background auth to finish
         await asyncio.sleep(0.20)
         assert bridge.is_dc_authed(None, 0, 1) is True
         assert await bridge.ensure_dc_authed(dc_id=1, account_idx=0) is True
         assert auth_calls == 1
 
 
+# rapid scrubbing spawns a storm of ffmpeg processes; make sure every aborted one gets reaped
 @pytest.mark.asyncio
 async def test_transmux_20_seeks_aborted_no_orphan_ffmpeg():
     """Opens and aborts 20 transmux seeks from the same session and asserts zero orphan ffmpeg procs."""
@@ -179,12 +177,10 @@ async def test_transmux_20_seeks_aborted_no_orphan_ffmpeg():
                 request=fake_req,
                 ss=float(i * 10),
             )
-            # Simulate client consuming/closing each stream response
             async for _ in resp.body_iterator:
                 break
 
     assert len(spawned_procs) == 20
     assert len(_ACTIVE_TRANSMUX_PROCS) == 0
-    # Every spawned process must have terminated or been killed (no orphans with returncode is None)
     orphans = [p for p in spawned_procs if p.returncode is None]
     assert len(orphans) == 0

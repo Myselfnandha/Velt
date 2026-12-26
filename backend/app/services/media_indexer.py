@@ -115,8 +115,8 @@ def parse_media_metadata(filename: str) -> Dict[str, Any]:
         except Exception as e:
             logger.debug(f"guessit parse fallback for '{filename}': {e}")
 
+    # fall back to regex when guessit is missing or returns no title
     if not title:
-        # Regex fallback
         se_match = re.search(r"(?i)\bS(\d{1,2})[\s._-]*E(\d{1,3})\b", clean_input)
         if se_match:
             is_series = True
@@ -254,8 +254,6 @@ async def upsert_media_rows(session: Any, rows: Sequence[Dict[str, Any]]) -> int
     if not rows:
         return 0
 
-    # Deduplicate within the batch by (user_id, chat_id, message_id) so a single INSERT statement
-    # never hits two identical conflict keys from overlapping Video + Document filters.
     deduped: Dict[Tuple[str, str, int], Dict[str, Any]] = {}
     for row in rows:
         key = (str(row["user_id"]), str(row["chat_id"]), int(row["message_id"]))
@@ -553,7 +551,6 @@ class MediaIndexerService:
 
             total_upserted = 0
             try:
-                # Pass 1: Forward catch-up (only when we already have a last_msg_id)
                 if last_msg_id > 0:
                     v_offset = 0
                     d_offset = 0
@@ -621,7 +618,6 @@ class MediaIndexerService:
                             )
                             await session.commit()
 
-                # Pass 2: Backward backfill (`offset_id=oldest_msg_id`, newest -> oldest, no reverse)
                 if not backfill_done:
                     while True:
                         await self.wait_if_paused(user_id)
@@ -677,7 +673,6 @@ class MediaIndexerService:
                             new_oldest = v_min if v_min is not None else int(d_min)  # type: ignore[arg-type]
 
                         if oldest_msg_id > 0 and new_oldest >= oldest_msg_id:
-                            # Defensive guard against non-advancing cursor
                             new_oldest = min(all_ids)
 
                         max_seen = max(all_ids)
@@ -709,7 +704,6 @@ class MediaIndexerService:
                             )
                             await session.commit()
 
-                # Weekly deletion reconcile if due
                 await self.reconcile_chat_deletions(client, chat_entity_or_id, user_id=user_id, account_key=account_key, chat_id=cid_str)
                 self._chat_fail_counts.pop((user_id, cid_str), None)
 
@@ -718,7 +712,7 @@ class MediaIndexerService:
             except Exception as exc:
                 fail_count = self._chat_fail_counts.get((user_id, cid_str), 0) + 1
                 self._chat_fail_counts[(user_id, cid_str)] = fail_count
-                backoff_s = min(1800.0, 60.0 * (5 ** (fail_count - 1)))  # 60s -> 5m -> 30m cap
+                backoff_s = min(1800.0, 60.0 * (5 ** (fail_count - 1)))
                 retry_at = time.time() + backoff_s
                 logger.warning(
                     f"Media scan transient error for chat={cid_str} "
@@ -900,7 +894,6 @@ class MediaIndexerService:
         if dialogs is None:
             dialogs = await client.get_dialogs()
 
-        # Skip bots and private DMs (except Saved Messages / self) unless INDEX_PRIVATE_DMS=true
         index_private = os.getenv("INDEX_PRIVATE_DMS", "false").lower() in ("1", "true", "yes")
         filtered_dialogs: List[Any] = []
         for d in dialogs:
@@ -912,7 +905,6 @@ class MediaIndexerService:
                 continue
             filtered_dialogs.append(d)
 
-        # Order newest/active first
         def _dialog_sort_key(d: Any) -> float:
             dt = getattr(d, "date", None)
             if hasattr(dt, "timestamp"):
@@ -1036,7 +1028,6 @@ class MediaIndexerService:
             jpg_path, nothumb_path = self._thumb_paths(user_id, chat_id, msg_id)
             key = (user_id, str(chat_id), int(msg_id))
             try:
-                # Re-check cache in case another job populated it
                 if jpg_path.exists():
                     if not fut.done():
                         fut.set_result(jpg_path.read_bytes())

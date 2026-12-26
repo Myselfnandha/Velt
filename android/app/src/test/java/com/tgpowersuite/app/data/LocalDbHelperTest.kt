@@ -79,4 +79,29 @@ class LocalDbHelperTest {
         assertTrue(LocalDbHelper.matchesRuleShowTitle(parsed, ruleByChat))
         assertFalse(LocalDbHelper.matchesRuleShowTitle(parsed, unrelatedRule))
     }
+
+    @Test
+    fun normalizeAccountIdFallsBackSafelyToLegacy() {
+        assertEquals(LocalDbHelper.LEGACY_ACCOUNT_ID, LocalDbHelper.normalizeAccountId(null))
+        assertEquals(LocalDbHelper.LEGACY_ACCOUNT_ID, LocalDbHelper.normalizeAccountId(""))
+        assertEquals(LocalDbHelper.LEGACY_ACCOUNT_ID, LocalDbHelper.normalizeAccountId("   "))
+        assertEquals("acct_12345", LocalDbHelper.normalizeAccountId("  acct_12345  "))
+        assertEquals("legacy", LocalDbHelper.LEGACY_ACCOUNT_ID)
+    }
+
+    @Test
+    fun databaseVersionIsV7AndCachePruneCutoffMathIsDeterministic() {
+        assertEquals(7, LocalDbHelper.DATABASE_VERSION)
+        assertEquals(2000, LocalDbHelper.DEFAULT_LIBRARY_CACHE_MAX_ROWS)
+        assertEquals(7L * 86_400_000L, LocalDbHelper.DEFAULT_LIBRARY_CACHE_MAX_AGE_MS)
+
+        val now = 1_700_000_000_000L
+        assertEquals(
+            now - LocalDbHelper.DEFAULT_LIBRARY_CACHE_MAX_AGE_MS,
+            LocalDbHelper.computeCachePruneCutoffMs(now, LocalDbHelper.DEFAULT_LIBRARY_CACHE_MAX_AGE_MS),
+        )
+        assertEquals(0L, LocalDbHelper.computeCachePruneCutoffMs(1000L, 5000L))
+        assertNull(LocalDbHelper.computeCachePruneCutoffMs(now, 0L))
+        assertNull(LocalDbHelper.computeCachePruneCutoffMs(now, -100L))
+    }
 }
