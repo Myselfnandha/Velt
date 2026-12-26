@@ -5,6 +5,7 @@ TPot.G — Unified High-Speed Telegram MTProto Toolkit
 Includes Turbo Uploader, FDM HTTP Streaming Proxy, Channel Sniffer, Remote Downloader, Web UI & Tray.
 """
 
+import io
 import os
 import sys
 import time
@@ -17,6 +18,35 @@ import subprocess
 import faulthandler
 from collections.abc import Mapping
 from pathlib import Path
+
+def _ensure_stdio_streams() -> None:
+    """Attach safe writable streams when stdout/stderr are missing on windowed builds."""
+    for stream_name in ("stdout", "stderr"):
+        if getattr(sys, stream_name, None) is not None:
+            continue
+        # prefer devnull over StringIO so long-running gui sessions don't leak memory
+        try:
+            stream = open(os.devnull, "w", encoding="utf-8", errors="replace")
+        except OSError:
+            stream = io.StringIO()
+        setattr(sys, stream_name, stream)
+
+
+def _stdio_supports_colors() -> bool:
+    """Return True only when stdout and stderr are both real TTYs."""
+    for stream_name in ("stdout", "stderr"):
+        stream = getattr(sys, stream_name, None)
+        if stream is None or not hasattr(stream, "isatty"):
+            return False
+        try:
+            if not stream.isatty():
+                return False
+        except Exception:
+            return False
+    return True
+
+
+_ensure_stdio_streams()
 
 for _stream_name in ("stdout", "stderr"):
     _stream = getattr(sys, _stream_name, None)
@@ -59,6 +89,7 @@ class EndpointFilter(logging.Filter):
         return not any(path in msg for path in self.SILENT_PATHS)
 
 def setup_file_logging():
+    _ensure_stdio_streams()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     root_logger = logging.getLogger()
     root_logger.setLevel(logging.INFO)
@@ -392,13 +423,15 @@ def run_server(enable_tray: bool | None = None):
             print(f"  ⚠️  Alembic migration notice: {e}")
 
     try:
+        _ensure_stdio_streams()
         uvicorn.run(
             "app.main:socket_app",
             host=HOST,
             port=PORT,
             log_level="info",
             access_log=True,
-            reload=False
+            reload=False,
+            use_colors=_stdio_supports_colors(),
         )
     finally:
         if tray_started:

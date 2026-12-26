@@ -14,7 +14,6 @@ from pydantic import BaseModel, Field
 from app.auth import _get_verified_principal, verify_auth
 from app.services.series_tracker import series_tracker
 from app.services.show_bot_discovery import (
-    DEFAULT_STALE_DAYS,
     MAX_STALE_DAYS,
     MIN_STALE_DAYS,
     show_bot_discovery,
