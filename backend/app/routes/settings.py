@@ -116,6 +116,16 @@ async def update_settings(req: SettingsUpdateRequest):
                 )
             sanitized_settings[k_upper] = v_str
         await asyncio.to_thread(save_env_dict, sanitized_settings)
+        # hot-reload Telegram API credentials into live config and loaded client modules
+        if any(k in sanitized_settings for k in ("TG_API_ID", "API_ID", "TG_API_HASH", "API_HASH")):
+            from app.config import reload_telegram_api_credentials
+            new_api_id = sanitized_settings.get("TG_API_ID", sanitized_settings.get("API_ID"))
+            new_api_hash = sanitized_settings.get("TG_API_HASH", sanitized_settings.get("API_HASH"))
+            if "API_ID" in sanitized_settings and "TG_API_ID" not in sanitized_settings:
+                sanitized_settings["TG_API_ID"] = sanitized_settings["API_ID"]
+            if "API_HASH" in sanitized_settings and "TG_API_HASH" not in sanitized_settings:
+                sanitized_settings["TG_API_HASH"] = sanitized_settings["API_HASH"]
+            reload_telegram_api_credentials(api_id=new_api_id, api_hash=new_api_hash)
         try:
             from app.services.app_settings_store import set_many_settings
             from app.config import set_multi_account_turbo, update_relay_channel_id_in_env

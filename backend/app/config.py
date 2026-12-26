@@ -263,6 +263,48 @@ def set_multi_account_turbo(enabled: bool) -> None:
         logger.warning(f"Failed to persist ENABLE_MULTI_ACCOUNT_TURBO in DB: {e}")
 
 
+def reload_telegram_api_credentials(
+    api_id: Union[int, str, None] = None,
+    api_hash: Union[str, None] = None,
+) -> tuple[int, str]:
+    """Updates Telegram API_ID/API_HASH in env, config globals, and loaded consumer modules."""
+    global API_ID_RAW, API_ID, API_HASH
+
+    if api_id is not None:
+        raw_id = str(api_id).strip()
+        try:
+            parsed_id = int(raw_id) if raw_id else 0
+        except ValueError:
+            parsed_id = 0
+        API_ID_RAW = str(parsed_id) if parsed_id else raw_id
+        API_ID = parsed_id
+        os.environ["TG_API_ID"] = str(parsed_id) if parsed_id else ""
+        os.environ["API_ID"] = str(parsed_id) if parsed_id else ""
+
+    if api_hash is not None:
+        cleaned_hash = str(api_hash).strip()
+        API_HASH = cleaned_hash
+        os.environ["TG_API_HASH"] = cleaned_hash
+        os.environ["API_HASH"] = cleaned_hash
+
+    # keep already-imported modules in sync so login/QR flows work without a restart
+    for mod_name in (
+        "app.telegram_client",
+        "app.services.rust_bridge",
+        "app.telegram.link_service",
+        "app.telegram.client_manager",
+    ):
+        mod = sys.modules.get(mod_name)
+        if mod is None:
+            continue
+        if api_id is not None and hasattr(mod, "API_ID"):
+            setattr(mod, "API_ID", API_ID)
+        if api_hash is not None and hasattr(mod, "API_HASH"):
+            setattr(mod, "API_HASH", API_HASH)
+
+    return API_ID, API_HASH
+
+
 def get_multi_account_turbo() -> bool:
     """Returns current ENABLE_MULTI_ACCOUNT_TURBO boolean dynamically."""
     return bool(ENABLE_MULTI_ACCOUNT_TURBO)
